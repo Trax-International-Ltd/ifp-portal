@@ -90,6 +90,19 @@ textarea:focus-visible{outline:2px solid var(--acc,var(--track));outline-offset:
 .notehead strong{color:var(--ink);font-weight:600}
 .btn.sm{height:26px;font-size:12px;padding:0 8px}
 td.note1{white-space:normal;max-width:260px;color:var(--muted)}
+.ovlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ovlist>li{border:1px solid var(--grid);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:4px}
+.ovrow{display:flex;align-items:center;gap:6px;min-width:0}
+.ovrow input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--acc,var(--track));flex:none}
+.ovname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink)}
+.ovrow .x{font-size:15px;padding:0 3px}
+.ovmeta{font:400 11px var(--f-mono);color:var(--muted)}
+.ovop{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.ovop input{flex:1;min-width:0;accent-color:var(--acc,var(--track))}
+.ovf{list-style:none;margin:0;padding:0 0 0 22px;display:flex;flex-direction:column;gap:2px;font-size:12.5px}
+.ovf label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.ovf input{width:14px;height:14px;margin:0;accent-color:var(--acc,var(--track))}
+.ovmiss{font-size:12px;color:var(--err)}
 .pjnew{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--grid);padding-top:10px}
 .btn{font:500 13px var(--f-body);color:var(--ifp-navy);background:var(--panel);border:1px solid var(--line);border-radius:8px;
   min-width:34px;height:32px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
@@ -311,6 +324,10 @@ details p,details li{max-width:74ch;font-size:14px}
           <div class="row" style="flex-wrap:nowrap"><input type="text" class="up" id="rg-fix" list="ptlist" placeholder="Fix" spellcheck="false" style="flex:1.3;min-width:0"><input type="number" id="rg-r" placeholder="NM" step="0.5" min="0.1" style="flex:1;min-width:0"><button type="button" class="btn" id="rg-add">Add</button></div>
           <span id="rg-hint" class="hint"></span>
           <ul id="rg-list" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px"></ul></div>
+        <div class="ds"><h3>Supporting data</h3>
+          <label class="btn" for="ovfile">Load KML / KMZ</label><input type="file" id="ovfile" class="vh" accept=".kml,.kmz,.zip" multiple>
+          <span id="ovstatus" class="hint" aria-live="polite">Radar tracks, swathes, polygons and points. Kept with the project.</span>
+          <ul id="ovlist" class="ovlist"></ul></div>
         <div class="ds"><span id="dsinfo"></span>
           <label class="btn" for="kmlfile">Load newer AIP KML / KMZ</label><input type="file" id="kmlfile" class="vh" accept=".kml,.kmz,.zip">
           <span id="dsstatus" aria-live="polite"></span></div>
@@ -1158,7 +1175,7 @@ function lsGet(k){try{const v=localStorage.getItem(k);if(v!=null)return v;}catch
 function lsSet(k,v){memStore[k]=v;try{localStorage.setItem(k,v);}catch(e){}}
 function lsDel(k){delete memStore[k];try{localStorage.removeItem(k);}catch(e){}}
 function normProject(p){if(!p||!p.options||!p.options.length)return null;p.crit=Object.assign(IFP.critDefaults(),p.crit||{});if(!p.cas500){if(!(+p.crit.casVBuf))p.crit.casVBuf=500;p.cas500=1;}
-  p.id=p.id||uid();p.name=p.name||'Untitled project';p.rings=p.rings||[];p.active=Math.min(p.active||0,p.options.length-1);return p;}
+  p.id=p.id||uid();p.name=p.name||'Untitled project';p.rings=p.rings||[];p.overlays=p.overlays||[];p.active=Math.min(p.active||0,p.options.length-1);return p;}
 let projIndex={active:null,list:[]};
 function writeIndex(){lsSet(IDX,JSON.stringify(projIndex));}
 function save(){
@@ -1180,7 +1197,7 @@ function initProjects(){
   if(!project){project=normProject(defaultProject());project.name='Example – Bournemouth';}
   save();
 }
-function switchProject(p){save();project=normProject(p);undoStack=[];cache.clear();sel=null;qsel=new Set();$('qinfo').hidden=true;update(true);fit();renderProjects();}
+function switchProject(p){save();project=normProject(p);undoStack=[];cache.clear();sel=null;qsel=new Set();$('qinfo').hidden=true;update(true);fit();renderProjects();renderOvl();loadOverlays();}
 function renderProjects(){
   const fmtD=t=>t?new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'';
   const L=[...projIndex.list].sort((a,b)=>(b.updated||0)-(a.updated||0));
@@ -1416,6 +1433,7 @@ function draw(){
   for(let y=Math.ceil(br.y/st)*st;y<=tl.y;y+=st){const Y=toS({x:0,y}).Y;ctx.beginPath();ctx.moveTo(0,Y);ctx.lineTo(view.w,Y);ctx.stroke();}
   const boxes=[[0,0,300,46],[view.w-90,0,90,46],[view.w-170,view.h-90,170,90]];
   if(DATA.air.length){ensureProjected(R.P,o.ref.lat+','+o.ref.lon);drawAirspace(boxes,vb);drawPoints(boxes,vb);}
+  if(project.overlays&&project.overlays.length)drawOverlays(boxes,vb);
   // runway reference
   const rt=o.ref.trk, ref={x:0,y:0};
   ctx.strokeStyle=c.muted;ctx.lineWidth=1;ctx.setLineDash([8,6]);
@@ -1700,7 +1718,7 @@ cv.addEventListener('pointerup',e=>{
   if(d.mode==='pan'&&!d.moved){
     if(mode()==='add'){const o=opt(),i=o.wps.findIndex(w=>w.id===sel);insertAt(i<0?o.wps.length:i+1,toW(X,Y));return;}
     const had=sel;sel=null;
-    if(DATA.air.length)query(toW(X,Y));
+    if(DATA.air.length||ovlVisible().length)query(toW(X,Y));
     if(had){renderWP();renderLegs();}
     draw();
   }
@@ -1722,6 +1740,7 @@ function query(w){
   const found=DATA.air.filter(a=>layerOn(a.L)&&inAirLL(a,g.lon,g.lat)).sort((a,b)=>(b.lof??-1)-(a.lof??-1));
   qsel=new Set(found);$('qtitle').textContent=llTxt(g);
   $('qlist').innerHTML=found.length?found.map(a=>{const dim=useBand&&!overlaps(a,lo,hi);return `<li style="color:var(${LBY[a.L].col});${dim?'opacity:.6':''}"><i></i><span style="color:var(--ink)"><strong>${esc(a.short)}</strong>${a.c?' · Class '+esc(a.c):''}<br><span class="lim">${esc(limTxt(a))}${a.agl?' (AGL)':''}${dim?' · outside procedure altitudes':''}</span></span></li>`;}).join(''):'<li><span></span><span>No enabled airspace here.</span></li>';
+  const ov=ovlQuery(w);if(ov){if(!found.length)$('qlist').innerHTML='';$('qlist').insertAdjacentHTML('beforeend',ov);}
   $('qinfo').hidden=false;
 }
 $('q-x').onclick=()=>{$('qinfo').hidden=true;qsel=new Set();draw();};
@@ -1755,8 +1774,10 @@ $('no-go').onclick=()=>{const kind=document.querySelector('input[name=nk]:checke
 // export
 function download(name,mime,text){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:mime}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);toast(`Saved ${name}`);}catch(e){toast('Download is blocked here. Use the downloaded copy of this page to save files.');}}
 const stamp=()=>new Date().toISOString().slice(0,10);
-$('b-save').onclick=()=>download(`${(project.name||'ifp-options').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'ifp-options'}-${stamp()}.json`,'application/json',JSON.stringify(project,null,1));
-$('f-open').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const p=JSON.parse(await f.text());if(!p.options||!p.options.length)throw new Error('no options');p.id=uid();if(!p.name)p.name=f.name.replace(/\.json$/i,'');if(projIndex.list.some(e=>e.name===p.name))p.name+=' (opened)';switchProject(p);toast(`Opened ${f.name} as project “${p.name}”`);}catch(err){toast('That file is not an options project.');}e.target.value='';};
+$('b-save').onclick=()=>download(`${(project.name||'ifp-options').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'ifp-options'}-${stamp()}.json`,'application/json',JSON.stringify(Object.assign({},project,{overlayData:Object.fromEntries((project.overlays||[]).filter(m=>OVL.has(m.id)).map(m=>[m.id,OVL.get(m.id).data]))})));
+$('f-open').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const p=JSON.parse(await f.text());if(!p.options||!p.options.length)throw new Error('no options');p.id=uid();if(!p.name)p.name=f.name.replace(/\.json$/i,'');if(projIndex.list.some(e=>e.name===p.name))p.name+=' (opened)';
+  const od=p.overlayData||{};delete p.overlayData;p.overlays=(p.overlays||[]).map(m=>{const nid=uid(),d=od[m.id];if(d){OVL.set(nid,{data:d});idbPut(nid,d);}return Object.assign({},m,{id:nid});});
+  switchProject(p);toast(`Opened ${f.name} as project “${p.name}”`);}catch(err){toast('That file is not an options project.');}e.target.value='';};
 $('b-copy').onclick=async()=>{const o=opt(),rows=[['Waypoint','Role','Type','Leg to next','Latitude','Longitude','Lat (dec)','Lon (dec)','Constraint','Profile alt ft']];
   o.wps.forEach(w=>{const j=R.N.findIndex(n=>n.id===w.id);rows.push([w.name,w.role||'',w.fo?'Fly-over':'Fly-by',w.leg||'TF',dms(w.lat,'N','S',2),dms(w.lon,'E','W',3),w.lat.toFixed(8),w.lon.toFixed(8),w.alt&&w.alt.t?`${w.alt.t} ${w.alt.ft}`:'',R.alt[j]!=null?Math.round(R.alt[j]):'']);});
   const txt=rows.map(r=>r.join('\t')).join('\n');try{await navigator.clipboard.writeText(txt);toast('Waypoint table copied. Paste into Excel.');}catch(e){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('Waypoint table copied.');}catch(_){toast('Copy is blocked here.');}ta.remove();}};
@@ -1839,10 +1860,10 @@ $('b-proj').onclick=()=>{const p=$('projpanel'),open=p.hidden;p.hidden=!open;$('
 $('pj-x').onclick=()=>{$('projpanel').hidden=true;$('b-proj').setAttribute('aria-expanded','false');};
 $('pj-list').addEventListener('click',e=>{const b=e.target.closest('[data-pj]');if(!b||b.dataset.pj===project.id)return;const p=loadProject(b.dataset.pj);if(!p){toast('That project could not be read.');return;}switchProject(p);$('pj-x').click();toast(`Opened ${p.name}`);});
 $('pj-name').onchange=e=>{const v=e.target.value.trim();if(!v){e.target.value=project.name;return;}project.name=v;save();renderProjects();};
-$('pj-dup').onclick=()=>{const p=JSON.parse(JSON.stringify(project));p.id=uid();p.name=project.name+' (copy)';switchProject(p);toast('Project duplicated');};
+$('pj-dup').onclick=()=>{const p=JSON.parse(JSON.stringify(project));p.id=uid();p.overlays=(p.overlays||[]).map(m=>{const nid=uid(),d=OVL.get(m.id);if(d){OVL.set(nid,{data:d.data});idbPut(nid,d.data);}return Object.assign({},m,{id:nid});});p.name=project.name+' (copy)';switchProject(p);toast('Project duplicated');};
 let pjDelArm=0;
 $('pj-del').onclick=()=>{if(projIndex.list.length<2)return;const now=Date.now();if(now-pjDelArm>3000){pjDelArm=now;$('pj-del').textContent='Confirm delete';setTimeout(()=>{$('pj-del').textContent='Delete';},3000);return;}
-  pjDelArm=0;$('pj-del').textContent='Delete';const gone=project.name,id=project.id;projIndex.list=projIndex.list.filter(e=>e.id!==id);lsDel(PKEY(id));
+  pjDelArm=0;$('pj-del').textContent='Delete';const gone=project.name,id=project.id;(project.overlays||[]).forEach(m=>{OVL.delete(m.id);idbDel(m.id);});projIndex.list=projIndex.list.filter(e=>e.id!==id);lsDel(PKEY(id));
   const next=[...projIndex.list].sort((a,b)=>(b.updated||0)-(a.updated||0))[0],p=loadProject(next.id);project=null;switchProject(p);toast(`Deleted ${gone}`);};
 function pjFillRwys(){const ad=DATA.ads.get($('pj-ad').value.trim().toUpperCase());$('pj-rwy').innerHTML=ad?ad.rwys.flatMap(r=>r.ends.map(e=>`<option value="${e.d}">RWY ${e.d}</option>`)).join(''):'<option value="">Choose an aerodrome</option>';
   $('pj-hint').textContent=ad?ad.name:'Type an ICAO code, for example EGLL.';}
@@ -1855,9 +1876,172 @@ $('pj-create').onclick=()=>{
   const name=$('pj-nname').value.trim()||`${icao} RWY ${rw}`;
   switchProject({id:uid(),name,v:1,cas500:1,crit:IFP.critDefaults(),options:[o],active:0,rings:[]});$('pj-new').hidden=true;$('pj-x').click();toast(`Created project ${name}`);};
 
+/* ---------- supporting data (KML / KMZ overlays) ---------- */
+/* Supporting-data reader: turns a KML document into plain features for drawing.
+   parseOverlayKML(text, Parser) -> {name, folders:[name], features:[{f,n,d,t,c|r,z?,st}], notes:[], bb:[w,s,e,n]}
+   t: 'pt' point (c:[lon,lat]), 'ln' line (c:[lon,lat,lon,lat...], z optional altitudes ft), 'pg' polygon (r:[[ring],[hole]...]) */
+function parseOverlayKML(text,Parser){
+  var doc=new Parser().parseFromString(text,'text/xml');
+  if(!doc||!doc.documentElement||/parsererror/i.test(doc.documentElement.nodeName))throw new Error('The file is not valid KML.');
+  function ln(n){return n.localName||String(n.nodeName).replace(/^.*:/,'');}
+  function kids(el,name){var o=[],c=el.childNodes;for(var i=0;i<c.length;i++){var n=c[i];if(n.nodeType===1&&ln(n)===name)o.push(n);}return o;}
+  function kid(el,name){return kids(el,name)[0]||null;}
+  function txt(el,name){var k=kid(el,name);return k?(k.textContent||'').trim():'';}
+  function desc(s){return String(s||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/[ \t]+/g,' ').replace(/ *\n\s*/g,'\n').trim().slice(0,600);}
+  function kcol(s){s=(s||'').trim().replace(/^#/,'');if(!/^[0-9a-f]{8}$/i.test(s))return null;
+    var a=parseInt(s.slice(0,2),16)/255,b=parseInt(s.slice(2,4),16),g=parseInt(s.slice(4,6),16),r=parseInt(s.slice(6,8),16);return [r,g,b,Math.round(a*1000)/1000];}
+  function styleOf(el){ // a <Style> element -> {lc,lw,pc,fill,outline,ic}
+    var st={},l=kid(el,'LineStyle'),p=kid(el,'PolyStyle'),ic=kid(el,'IconStyle');
+    if(l){var c=kcol(txt(l,'color'));if(c)st.lc=c;var w=parseFloat(txt(l,'width'));if(isFinite(w))st.lw=w;}
+    if(p){var c2=kcol(txt(p,'color'));if(c2)st.pc=c2;var fl=txt(p,'fill'),ol=txt(p,'outline');if(fl!=='')st.fill=fl!=='0';if(ol!=='')st.outline=ol!=='0';}
+    if(ic){var c3=kcol(txt(ic,'color'));if(c3)st.ic=c3;}
+    return st;
+  }
+  var all=function(name){var r=doc.getElementsByTagNameNS?doc.getElementsByTagNameNS('*',name):doc.getElementsByTagName(name),o=[];for(var i=0;i<r.length;i++)o.push(r[i]);return o;};
+  var styles={},maps={};
+  all('Style').forEach(function(s){var id=s.getAttribute('id');if(id)styles[id]=styleOf(s);});
+  all('StyleMap').forEach(function(m){var id=m.getAttribute('id');if(!id)return;kids(m,'Pair').forEach(function(p){if(txt(p,'key')==='normal'){var u=txt(p,'styleUrl'),inl=kid(p,'Style');maps[id]=inl?styleOf(inl):u.replace(/^.*#/,'');}});});
+  function resolve(u){u=(u||'').replace(/^.*#/,'');if(!u)return {};if(styles[u])return styles[u];var m=maps[u];if(m&&typeof m==='object')return m;if(m&&styles[m])return styles[m];return {};}
+  function coords(s){var t=(s||'').trim().split(/\s+/),c=[],z=[],hasZ=false;for(var i=0;i<t.length;i++){var p=t[i].split(',');if(p.length<2)continue;var x=+p[0],y=+p[1];if(!isFinite(x)||!isFinite(y))continue;c.push(Math.round(x*1e6)/1e6,Math.round(y*1e6)/1e6);var h=p.length>2?+p[2]:0;if(h)hasZ=true;z.push(Math.round((h||0)*3.28084));}return {c:c,z:hasZ?z:null};}
+  var feats=[],folders=[],notes={},bb=[180,90,-180,-90];
+  function grow(c){for(var i=0;i<c.length;i+=2){if(c[i]<bb[0])bb[0]=c[i];if(c[i]>bb[2])bb[2]=c[i];if(c[i+1]<bb[1])bb[1]=c[i+1];if(c[i+1]>bb[3])bb[3]=c[i+1];}}
+  function geoms(el,out){
+    var n=ln(el);
+    if(n==='Point'){var p=coords(txt(el,'coordinates'));if(p.c.length>=2){out.push({t:'pt',c:p.c.slice(0,2),z:p.z?[p.z[0]]:null});}}
+    else if(n==='LineString'||n==='LinearRing'){var q=coords(txt(el,'coordinates'));if(q.c.length>=4)out.push({t:'ln',c:q.c,z:q.z});}
+    else if(n==='Polygon'){var r=[];var ob=kid(el,'outerBoundaryIs');if(ob){var lr=kid(ob,'LinearRing');if(lr){var o=coords(txt(lr,'coordinates'));if(o.c.length>=6)r.push(o.c);}}
+      kids(el,'innerBoundaryIs').forEach(function(ib){kids(ib,'LinearRing').forEach(function(lr2){var h=coords(txt(lr2,'coordinates'));if(h.c.length>=6)r.push(h.c);});});
+      if(r.length)out.push({t:'pg',r:r});}
+    else if(n==='MultiGeometry'||n==='MultiTrack'){for(var i=0;i<el.childNodes.length;i++){var k=el.childNodes[i];if(k.nodeType===1)geoms(k,out);}}
+    else if(n==='Track'){var cs=kids(el,'coord'),c=[],z=[],hz=false;cs.forEach(function(x){var p=(x.textContent||'').trim().split(/\s+/);if(p.length<2)return;c.push(Math.round(+p[0]*1e6)/1e6,Math.round(+p[1]*1e6)/1e6);var h=+p[2]||0;if(h)hz=true;z.push(Math.round(h*3.28084));});if(c.length>=4)out.push({t:'ln',c:c,z:hz?z:null});}
+    else if(n==='Model'){notes['3D models are not drawn.']=1;}
+  }
+  function walk(el,fi){
+    for(var i=0;i<el.childNodes.length;i++){
+      var k=el.childNodes[i];if(k.nodeType!==1)continue;var n=ln(k);
+      if(n==='Folder'||n==='Document'){var f=fi;if(fi<0&&n==='Folder'){folders.push(txt(k,'name')||('Folder '+(folders.length+1)));f=folders.length-1;}walk(k,f);}
+      else if(n==='Placemark'){
+        var st=Object.assign({},resolve(txt(k,'styleUrl')));var inl=kid(k,'Style');if(inl)Object.assign(st,styleOf(inl));
+        var nm=txt(k,'name'),ds=desc(txt(k,'description')),out=[];
+        for(var j=0;j<k.childNodes.length;j++){var g=k.childNodes[j];if(g.nodeType===1&&/^(Point|LineString|LinearRing|Polygon|MultiGeometry|Track|MultiTrack|Model)$/.test(ln(g)))geoms(g,out);}
+        out.forEach(function(o){o.f=fi;o.n=nm;o.d=ds;o.st=st;if(o.t==='pg')o.r.forEach(grow);else grow(o.c);feats.push(o);});
+      }
+      else if(n==='GroundOverlay'){notes['Image overlays (GroundOverlay) are not drawn.']=1;}
+      else if(n==='NetworkLink'){notes['Network links are not followed; load the linked file directly.']=1;}
+    }
+  }
+  var root=doc.documentElement;walk(root,-1);
+  if(feats.some(function(f){return f.f<0;})){folders.push('Not in a folder');var nf=folders.length-1;feats.forEach(function(f){if(f.f<0)f.f=nf;});}
+  var dname=(function(){var d=all('Document')[0];return d?txt(d,'name'):'';})();
+  return {name:dname,folders:folders,features:feats,notes:Object.keys(notes),bb:bb};
+}
+
+
+const OVL=new Map(); // id -> {data:{features,folders}, pk, P}
+const OVPAL=['#2a9d5c','#d97706','#7c3aed','#0e7490','#be185d','#4d7c0f'];
+let idbP=null;
+function idb(){if(idbP)return idbP;idbP=new Promise((res,rej)=>{try{const q=indexedDB.open('ifp-option-sketcher',1);q.onupgradeneeded=()=>q.result.createObjectStore('overlays');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);}catch(e){rej(e);}});idbP.catch(()=>{});return idbP;}
+async function idbPut(id,data){try{const db=await idb();await new Promise((res,rej)=>{const t=db.transaction('overlays','readwrite');t.objectStore('overlays').put(data,id);t.oncomplete=res;t.onerror=()=>rej(t.error);});return true;}catch(e){return false;}}
+async function idbGet(id){try{const db=await idb();return await new Promise((res,rej)=>{const q=db.transaction('overlays').objectStore('overlays').get(id);q.onsuccess=()=>res(q.result||null);q.onerror=()=>rej(q.error);});}catch(e){return null;}}
+async function idbDel(id){try{const db=await idb();db.transaction('overlays','readwrite').objectStore('overlays').delete(id);}catch(e){}}
+const rgba=(c,f=1)=>`rgba(${c[0]},${c[1]},${c[2]},${Math.round(c[3]*f*1000)/1000})`;
+const hexRgb=h=>{h=h.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16),1];};
+async function loadOverlays(){
+  const p=project;for(const m of (p.overlays||[])){if(OVL.has(m.id)){m.missing=false;continue;}const d=await idbGet(m.id);if(d)OVL.set(m.id,{data:d});else m.missing=true;}
+  if(p===project){renderOvl();draw();}
+}
+function ovlProject(ent,P,key){
+  if(ent.pk===key)return;ent.pk=key;
+  ent.P=ent.data.features.map(f=>{const b=[1e9,1e9,-1e9,-1e9],pr=c=>{const a=new Float64Array(c.length);for(let i=0;i<c.length;i+=2){const q=P.f(c[i],c[i+1]);a[i]=q.x;a[i+1]=q.y;if(q.x<b[0])b[0]=q.x;if(q.x>b[2])b[2]=q.x;if(q.y<b[1])b[1]=q.y;if(q.y>b[3])b[3]=q.y;}return a;};
+    const o=f.t==='pg'?{r:f.r.map(pr)}:{c:pr(f.c)};o.b=b;return o;});
+}
+function ovlVisible(){return (project.overlays||[]).filter(m=>m.vis&&OVL.has(m.id));}
+function drawOverlays(boxes,vb){
+  const key=opt().ref.lat+','+opt().ref.lon,labels=$('l-labels').checked,ink=css('--ink'),paper=css('--panel');
+  ovlVisible().forEach(m=>{
+    const ent=OVL.get(m.id);ovlProject(ent,R.P,key);const base=hexRgb(m.col||'#2a9d5c'),F=ent.data.features;
+    ctx.save();ctx.globalAlpha=m.op??1;ctx.lineJoin='round';ctx.lineCap='round';
+    const inV=b=>!(b[2]<vb[0]||b[0]>vb[2]||b[3]<vb[1]||b[1]>vb[3]),fOn=f=>!(m.fv&&m.fv[f.f]===false);
+    const tx=x=>view.w/2+(x-view.ox)*view.k,ty=y=>view.h/2-(y-view.oy)*view.k;
+    // polygons
+    F.forEach((f,i)=>{if(f.t!=='pg'||!fOn(f))return;const p=ent.P[i];if(!inV(p.b))return;const st=f.st||{};
+      ctx.beginPath();p.r.forEach(a=>{for(let k=0;k<a.length;k+=2){k?ctx.lineTo(tx(a[k]),ty(a[k+1])):ctx.moveTo(tx(a[k]),ty(a[k+1]));}ctx.closePath();});
+      if(st.fill!==false){ctx.fillStyle=st.pc?rgba(st.pc):rgba(base,.15);ctx.fill('evenodd');}
+      if(st.outline!==false){ctx.strokeStyle=st.lc?rgba(st.lc):rgba(base);ctx.lineWidth=Math.max(.6,Math.min(5,st.lw||1.5));ctx.stroke();}});
+    // lines, batched by style
+    const groups=new Map();
+    F.forEach((f,i)=>{if(f.t!=='ln'||!fOn(f))return;const p=ent.P[i];if(!inV(p.b))return;const st=f.st||{},k=(st.lc?st.lc.join(','):'b')+'|'+(st.lw||1.2);let g=groups.get(k);if(!g){g={c:st.lc?rgba(st.lc):rgba(base),w:Math.max(.5,Math.min(5,st.lw||1.2)),p:[]};groups.set(k,g);}g.p.push(p.c);});
+    groups.forEach(g=>{ctx.beginPath();g.p.forEach(a=>{for(let k=0;k<a.length;k+=2){k?ctx.lineTo(tx(a[k]),ty(a[k+1])):ctx.moveTo(tx(a[k]),ty(a[k+1]));}});ctx.strokeStyle=g.c;ctx.lineWidth=g.w;ctx.stroke();});
+    // points
+    const pts=[];F.forEach((f,i)=>{if(f.t!=='pt'||!fOn(f))return;const p=ent.P[i];if(inV(p.b))pts.push([f,p]);});
+    pts.forEach(([f,p])=>{const st=f.st||{},X=tx(p.c[0]),Y=ty(p.c[1]);ctx.fillStyle=st.ic?rgba(st.ic):st.lc?rgba(st.lc):rgba(base);ctx.strokeStyle=paper;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(X,Y,4,0,7);ctx.fill();ctx.stroke();});
+    ctx.restore();
+    if(labels){
+      if(pts.length<=150)pts.forEach(([f,p])=>{if(f.n)label({x:p.c[0],y:p.c[1]},f.n,ink,8,-9,'left','500 11px "JetBrains Mono", ui-monospace, monospace',boxes);});
+      F.forEach((f,i)=>{if(f.t!=='pg'||!f.n||!fOn(f))return;const p=ent.P[i];if(!inV(p.b))return;if(Math.max((p.b[2]-p.b[0]),(p.b[3]-p.b[1]))*view.k<90)return;
+        const c=f.st&&f.st.lc?rgba(f.st.lc):rgba(base);label({x:(p.b[0]+p.b[2])/2,y:(p.b[1]+p.b[3])/2},f.n,c,0,0,'center','600 12px "Barlow Condensed", sans-serif',boxes);});
+    }
+  });
+}
+function ovlQuery(w){
+  const g=R.P.inv(w.x,w.y),tol=7/view.k,out=[];
+  const segD=(a,px,py)=>{let best=1e9;for(let k=2;k<a.length;k+=2){const x1=a[k-2],y1=a[k-1],x2=a[k],y2=a[k+1],dx=x2-x1,dy=y2-y1,L=dx*dx+dy*dy;let t=L?((px-x1)*dx+(py-y1)*dy)/L:0;t=Math.max(0,Math.min(1,t));best=Math.min(best,Math.hypot(px-(x1+t*dx),py-(y1+t*dy)));}return best;};
+  ovlVisible().forEach(m=>{const ent=OVL.get(m.id);if(!ent.P)return;ent.data.features.forEach((f,i)=>{
+    if(m.fv&&m.fv[f.f]===false)return;const p=ent.P[i];if(w.x<p.b[0]-tol||w.x>p.b[2]+tol||w.y<p.b[1]-tol||w.y>p.b[3]+tol)return;
+    let hit=false;if(f.t==='pg'){let n=0;f.r.forEach(r=>{if(inRingLL(r,g.lon,g.lat))n++;});hit=n%2===1;}
+    else if(f.t==='ln')hit=segD(p.c,w.x,w.y)<=tol;else hit=Math.hypot(p.c[0]-w.x,p.c[1]-w.y)<=tol*1.3;
+    if(hit)out.push({m,f});});});
+  if(!out.length)return '';
+  return `<li><span></span><span class="lim" style="padding-top:4px">Supporting data</span></li>`+out.slice(0,10).map(({m,f})=>{const c=f.st&&(f.st.lc||f.st.pc||f.st.ic)?rgba(Object.assign([],f.st.lc||f.st.pc||f.st.ic,{3:1})):m.col;
+    const z=f.z&&f.z.length?` · ${fmt(Math.min(...f.z))}–${fmt(Math.max(...f.z))} ft`:'';
+    return `<li style="color:${c}"><i></i><span style="color:var(--ink)"><strong>${esc(f.n||'(unnamed)')}</strong> <span class="lim">${esc(m.name)}${z}</span>${f.d?`<br><span class="lim" style="white-space:pre-line">${esc(f.d)}</span>`:''}</span></li>`;}).join('')+(out.length>10?`<li><span></span><span class="lim">and ${out.length-10} more</span></li>`:'');
+}
+function renderOvl(){
+  const L=project.overlays||[];
+  $('ovlist').innerHTML=L.map(m=>{const ent=OVL.get(m.id),cnt=m.counts||{},parts=[cnt.pg?cnt.pg+' polygon'+(cnt.pg>1?'s':''):'',cnt.ln?cnt.ln+' line'+(cnt.ln>1?'s':''):'',cnt.pt?cnt.pt+' point'+(cnt.pt>1?'s':''):''].filter(Boolean).join(' · ');
+    const fl=(m.folders||[]);
+    return `<li><div class="ovrow"><input type="checkbox" data-ov-vis="${m.id}" ${m.vis?'checked':''} aria-label="Show ${esc(m.name)}"><span class="sw" style="color:${m.col}"></span><span class="ovname" title="${esc(m.file||'')}">${esc(m.name)}</span>
+      <button type="button" class="x" data-ov-zoom="${m.id}" title="Zoom to this data" aria-label="Zoom to ${esc(m.name)}">⤢</button><button type="button" class="x" data-ov-del="${m.id}" title="Remove from project" aria-label="Remove ${esc(m.name)}">×</button></div>
+      <div class="ovmeta">${parts}</div>
+      ${m.missing?`<div class="ovmiss">Data not found in this browser. Load ${esc(m.file||'the file')} again, or open the saved project file.</div>`:''}
+      <label class="ovop">Opacity <input type="range" min="10" max="100" step="5" value="${Math.round((m.op??1)*100)}" data-ov-op="${m.id}"></label>
+      ${fl.length>1?`<ul class="ovf">${fl.map((n,i)=>`<li><label><input type="checkbox" data-ov-f="${m.id}:${i}" ${m.fv&&m.fv[i]===false?'':'checked'}>${esc(n)}</label></li>`).join('')}</ul>`:''}</li>`;}).join('');
+}
+const ovMeta=id=>(project.overlays||[]).find(m=>m.id===id);
+$('ovlist').addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.ovVis){const m=ovMeta(t.dataset.ovVis);if(m){m.vis=t.checked;save();draw();}}
+  else if(t.dataset.ovF){const [id,i]=t.dataset.ovF.split(':'),m=ovMeta(id);if(m){m.fv=m.fv||{};m.fv[i]=t.checked;save();draw();}}
+  else if(t.dataset.ovOp){save();}});
+$('ovlist').addEventListener('input',e=>{const t=e.target;if(t.dataset.ovOp){const m=ovMeta(t.dataset.ovOp);if(m){m.op=(+t.value)/100;draw();}}});
+$('ovlist').addEventListener('click',e=>{
+  const z=e.target.closest('[data-ov-zoom]'),d=e.target.closest('[data-ov-del]');
+  if(z){const ent=OVL.get(z.dataset.ovZoom);if(!ent)return;ovlProject(ent,R.P,opt().ref.lat+','+opt().ref.lon);const b=[1e9,1e9,-1e9,-1e9];ent.P.forEach(p=>{b[0]=Math.min(b[0],p.b[0]);b[1]=Math.min(b[1],p.b[1]);b[2]=Math.max(b[2],p.b[2]);b[3]=Math.max(b[3],p.b[3]);});
+    view.ox=(b[0]+b[2])/2;view.oy=(b[1]+b[3])/2;view.k=Math.max(.3,Math.min((view.w-120)/Math.max(b[2]-b[0],.5),(view.h-140)/Math.max(b[3]-b[1],.5)));draw();}
+  if(d){const id=d.dataset.ovDel,m=ovMeta(id);project.overlays=project.overlays.filter(x=>x.id!==id);OVL.delete(id);idbDel(id);save();renderOvl();draw();toast(`Removed ${m?m.name:'layer'}`);}
+});
+$('ovfile').addEventListener('change',async e=>{
+  const files=[...e.target.files];if(!files.length)return;const st=$('ovstatus');let added=0,msgs=[];
+  for(const f of files){
+    st.textContent=`Reading ${f.name}…`;
+    try{
+      const txt=await kmlTextFrom(await f.arrayBuffer());await new Promise(r=>setTimeout(r,20));
+      const d=parseOverlayKML(txt,DOMParser);if(!d.features.length)throw new Error('no points, lines or polygons found');
+      const id=uid(),counts={pg:0,ln:0,pt:0};d.features.forEach(x=>counts[x.t]++);
+      const fc=d.features.map(x=>x.st&&(x.st.lc||x.st.pc||x.st.ic)).find(Boolean),n=(project.overlays||[]).length;
+      const col=fc?'#'+[fc[0],fc[1],fc[2]].map(v=>v.toString(16).padStart(2,'0')).join(''):OVPAL[n%OVPAL.length];
+      const data={features:d.features,folders:d.folders};OVL.set(id,{data});const kept=await idbPut(id,data);
+      project.overlays=project.overlays||[];project.overlays.push({id,name:d.name||f.name.replace(/\.(kml|kmz|zip)$/i,''),file:f.name,vis:true,op:1,col,counts,folders:d.folders,fv:{}});
+      added++;
+      const ctr=R.P.f((d.bb[0]+d.bb[2])/2,(d.bb[1]+d.bb[3])/2),far=Math.hypot(ctr.x,ctr.y);
+      msgs.push(`${f.name}: ${d.features.length.toLocaleString('en-GB')} features${far>60?`, about ${Math.round(far)} NM from the procedure (use ⤢ to zoom to it)`:''}${kept?'':', kept for this session only (browser storage is unavailable)'}.`+(d.notes.length?' '+d.notes.join(' '):''));
+    }catch(err){msgs.push(`${f.name}: could not be read (${err.message}).`);}
+  }
+  st.textContent=msgs.join(' ');e.target.value='';save();renderOvl();draw();if(added)toast(`Loaded ${added} file${added>1?'s':''}`);
+});
+
 /* ---------- boot ---------- */
 try{loadData(JSON.parse($('aipdata').textContent));}catch(e){$('dsinfo').textContent='No airspace data embedded. Load an AIP KML or KMZ.';}
-initProjects();
+initProjects();loadOverlays();
 if(!project.options.length){project=defaultProject();}
 new ResizeObserver(resize).observe(plot);
 try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);}catch(e){}
