@@ -10,10 +10,15 @@ const PORTAL_CONFIG = {
 // to give it the orange rule; the rest use the neutral rule.
 const ANNOUNCEMENTS = [
   {
+    date: "20 Nov 2026",
+    title: "Airspace Boundary Description",
+    body: "Drop in a boundary shapefile to get its lat/long description in AIP style: straight edges plus arcs with their centre, radius and direction, in whole or decimal seconds.",
+    isLatest: true,
+  },
+  {
     date: "3 Nov 2026",
     title: "IFP Option Sketcher",
     body: "Sketch RNAV approach and SID options over the airspace picture, check nominal-track criteria and compare options side by side before full construction.",
-    isLatest: true,
   },
   {
     date: "23 Sep 2026",

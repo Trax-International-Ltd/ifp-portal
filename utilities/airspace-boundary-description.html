@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#002039">
+<title>Airspace boundary description</title>
+<style>
+/* ---- IFP house theme (mirrors the shared stylesheet of the Surface Filtering Tool / Surface List Generator) ---- */
+:root{
+  --ifp-bg:#f5f7f9; --ifp-surface:#ffffff; --ifp-surface-2:#f7f9fb; --ifp-field:#ffffff;
+  --ifp-text:#1b2733; --ifp-navy:#002039;
+  --ifp-n400:#5b6b7a; --ifp-n500:#6f7f8d; --ifp-n600:#8a98a5; --ifp-n800:#e2e8ee; --ifp-n900:#eef2f5;
+  --ifp-line:#cfd8e0;
+  --ifp-accent:#0982C1; --ifp-accent-300:#0982C1; --ifp-accent-400:#076ca1; --ifp-accent-600:#0982C1; --ifp-accent-700:#0982C1; --ifp-accent-800:#e6f2f9; --ifp-accent-900:#eaf1f6;
+  --ifp-orange:#0982C1;
+  --ifp-ok:#1d7a46; --ifp-ok-bg:#e7f3ec; --ifp-warn:#9a6700; --ifp-warn-bg:#fbf3dc; --ifp-err:#b3261e; --ifp-err-bg:#fbe9e7;
+  --ifp-divider:rgba(27,39,51,.12);
+  --ifp-card:0 0 0 1px #e2e8ee,0 1px 2px rgba(0,32,57,.06),0 4px 16px rgba(0,32,57,.05);
+  --ifp-card-hover:0 0 0 1px #0982C1,0 2px 4px rgba(0,32,57,.08),0 10px 28px rgba(0,32,57,.10);
+  --ifp-bar-bg:#002039; --ifp-bar-text:#ffffff; --ifp-bar-muted:#a8bccb; --ifp-bar-line:rgba(255,255,255,.14);
+  --ifp-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --ifp-mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",monospace;
+}
+.ifp-bar{display:flex;align-items:center;gap:12px;height:44px;flex:0 0 auto;padding:0 18px;
+  background:var(--ifp-bar-bg);color:var(--ifp-bar-text);font-family:var(--ifp-font);font-size:13px;line-height:1;position:relative;z-index:30}
+.ifp-bar a.ifp-home{display:inline-flex;align-items:center;gap:8px;color:var(--ifp-bar-text);text-decoration:none;font-weight:600;font-size:15px}
+.ifp-bar a.ifp-home svg{width:14px;height:14px;fill:#5fb6e6}
+.ifp-bar a.ifp-home:hover{color:#8fd0f3}
+.ifp-bar .ifp-sep{color:var(--ifp-bar-muted)}
+.ifp-bar .ifp-here{color:var(--ifp-bar-muted)}
+.ifp-bar .ifp-kind{margin-left:auto;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ifp-bar-muted)}
+:focus-visible{outline:2px solid var(--ifp-accent);outline-offset:2px}
+
+:root {
+  --bg:var(--ifp-bg); --panel:var(--ifp-surface); --panel-2:var(--ifp-surface-2); --field:var(--ifp-field);
+  --ink:var(--ifp-text); --ink-2:var(--ifp-n400); --ink-3:var(--ifp-n500);
+  --line:var(--ifp-line); --line-2:var(--ifp-n800);
+  --accent:var(--ifp-accent); --accent-ink:#fff; --accent-soft:var(--ifp-accent-800);
+  --arc:#b3541e; --arc-soft:#f6e6da; --muted:var(--ink-3);
+  --radius:8px;
+  --font:var(--ifp-font); --mono:var(--ifp-mono);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--font); font-size: 14px; line-height: 1.45; color: var(--ink);
+  background: var(--bg); font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column;
+}
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Layout: sidebar + results */
+.app {
+  display: grid; grid-template-columns: 340px minmax(0, 1fr);
+  gap: 1px; background: var(--line-2); height: calc(100vh - 44px); flex: 1;
+}
+.col { background: var(--panel); overflow: auto; min-width: 0; }
+.col.main { background: var(--bg); }
+@media (max-width: 860px) { .app { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 44px); } }
+
+/* Sidebar */
+.side { padding: 20px 18px 28px; display: flex; flex-direction: column; gap: 22px; }
+h1 { color: var(--ifp-navy); font-size: 17px; font-weight: 600; margin: 0 0 2px; letter-spacing: -0.01em; }
+.sub { color: var(--ink-2); margin: 0; font-size: 13px; }
+
+.drop {
+  display: block; border: 1px dashed var(--line); border-radius: var(--radius);
+  padding: 16px 14px; text-align: center; color: var(--ink-2); cursor: pointer;
+  background: var(--panel); transition: border-color .15s, background .15s;
+}
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop strong { color: var(--ink); font-weight: 500; }
+.drop input { display: none; }
+
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+legend { font-weight: 500; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; padding: 0; color: var(--ink-3); }
+label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
+label.f span.hint, .hint { color: var(--ink-3); font-size: 12px; }
+input[type=text], input[type=number], select {
+  width: 100%; border: 1px solid var(--line-2); border-radius: var(--radius);
+  padding: 7px 9px; background: var(--field);
+}
+input[type=number]:hover, select:hover { border-color: var(--line); }
+input[type=number]:focus, select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.seg { display: flex; border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; }
+.seg button { flex: 1; border: 0; background: var(--field); padding: 6px 4px; cursor: pointer; color: var(--ink-2); font-size: 13px; }
+.seg button:hover { background: var(--panel-2); }
+.seg button + button { border-left: 1px solid var(--line-2); }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+.chk { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.chk input { accent-color: var(--accent); margin: 0; }
+.btn { border: 1px solid var(--line); background: var(--panel); color: var(--ifp-accent-300); border-radius: var(--radius); padding: 7px 12px; cursor: pointer; font-weight: 500; }
+.btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.btn.small { padding: 4px 10px; font-size: 12.5px; }
+.btn.done { color: var(--ifp-ok); border-color: var(--ifp-ok); }
+.note { font-size: 12px; color: var(--ink-3); margin: 0; }
+details.how summary { cursor: pointer; font-weight: 500; font-size: 13px; color: var(--ink); }
+details.how ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); }
+details.how li + li { margin-top: 6px; }
+
+/* Results */
+.results-head {
+  position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line-2);
+  padding: 14px 22px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+}
+.results-head h2 { margin: 0; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.results-head .count { color: var(--ink-2); font-size: 13px; }
+#results { padding: 18px 22px 40px; display: flex; flex-direction: column; gap: 18px; }
+.empty { padding: 40px 24px; color: var(--ink-2); max-width: 52ch; }
+.empty p { margin: 0 0 10px; }
+.empty code { font-family: var(--mono); font-size: 12.5px; background: var(--ifp-n900); padding: 1px 5px; border-radius: 4px; }
+
+.card { background: var(--panel); border-radius: var(--radius); box-shadow: var(--ifp-card); overflow: hidden; }
+.card-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line-2); }
+.card-h h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ifp-navy); }
+.card-h .meta { color: var(--ink-3); font-size: 12.5px; }
+.card-h .spacer { flex: 1; }
+.ringopts { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+label.f.inline { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
+label.f.inline select { width: auto; padding: 5px 8px; font-size: 13px; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+@media (max-width: 1500px) { .body { grid-template-columns: 1fr; } }
+.out { padding: 16px 18px; min-width: 0; }
+.block + .block { margin-top: 16px; }
+.block-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.block-h span { font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+pre { margin: 0; font: 12.5px/1.7 var(--mono); background: var(--ifp-n900); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 10px 12px; white-space: pre; overflow-x: auto; color: var(--ink); }
+.prev { border-left: 1px solid var(--line-2); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--panel-2); }
+@media (max-width: 1500px) { .prev { border-left: 0; border-top: 1px solid var(--line-2); flex-direction: row; align-items: flex-end; } .prev svg { max-width: 340px; } .legend { flex-direction: column; gap: 6px; } }
+.prev svg { width: 100%; height: auto; background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+.tw { overflow-x: auto; margin-top: 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+td.dir { white-space: nowrap; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+th { font-weight: 500; font-size: 12px; color: var(--ink-2); }
+td.num { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.warn { background: var(--ifp-warn-bg); color: var(--ifp-warn); border-radius: var(--radius); padding: 8px 12px; font-size: 13px; margin-top: 12px; }
+.err { background: var(--ifp-err-bg); color: var(--ifp-err); border-radius: var(--radius); padding: 10px 14px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="ifp-bar">
+  <a class="ifp-home" href="../index.html"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z"/></svg>IFP Portal</a>
+  <span class="ifp-sep">/</span>
+  <span class="ifp-here">Airspace Boundary Description</span>
+  <span class="ifp-kind">Utility</span>
+</div>
+
+<div class="app">
+
+  <!-- ─────────── Sidebar: load + options ─────────── -->
+  <aside class="col side">
+    <div>
+      <h1>Airspace boundary description</h1>
+      <p class="sub">Load a shapefile and get a lat/long boundary description, with straight edges and arcs (centre, radius, direction) worked out for you.</p>
+    </div>
+
+    <label class="drop" id="drop">
+      <input type="file" id="file" multiple accept=".zip,.shp,.prj,.dbf,.shx,.cpg">
+      <div><strong>Choose a shapefile</strong> or drop it here</div>
+      <div style="font-size:12px;margin-top:3px">.zip, or .shp + .prj (+ .dbf). Read locally in your browser. Nothing is uploaded.</div>
+    </label>
+
+    <fieldset>
+      <legend>Output</legend>
+      <label class="f">Seconds</label>
+      <div class="seg" id="dpSeg" role="group" aria-label="Seconds precision">
+        <button type="button" data-v="0">Whole</button><button type="button" data-v="1">1 dp</button><button type="button" data-v="2">2 dp</button><button type="button" data-v="both" title="Whole seconds and 2 dp side by side">Both</button>
+      </div>
+      <label class="f">Radius (NM)</label>
+      <div class="seg" id="rdpSeg" role="group" aria-label="Radius precision">
+        <button type="button" data-v="0">0 dp</button><button type="button" data-v="1">1 dp</button><button type="button" data-v="2">2 dp</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="rtrim" checked> Drop trailing zeros (2.00 → 2)</label>
+      <label class="chk"><input type="checkbox" id="merge" checked> Merge collinear points</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Input</legend>
+      <label class="f">Coordinate system
+        <select id="crs">
+          <option value="auto">From .prj file</option>
+          <option value="wgs84">WGS 84 lat/long</option>
+          <option value="bng">British National Grid</option>
+          <option value="utm29n">UTM 29N (WGS 84)</option>
+          <option value="utm30n">UTM 30N (WGS 84)</option>
+          <option value="utm31n">UTM 31N (WGS 84)</option>
+        </select>
+      </label>
+      <label class="f">Arc tolerance (m)
+        <input type="number" id="tol" value="1" min="0.01" step="0.1">
+        <span class="hint">How far a vertex may sit off the fitted circle and still count as part of the arc.</span>
+      </label>
+    </fieldset>
+
+    <details class="how">
+      <summary>How it works</summary>
+      <ul>
+        <li>Coordinates are converted to WGS 84 using the .prj file. Transverse Mercator grids (UTM, British National Grid and similar) and plain lat/long are supported. OSGB36 uses the standard Helmert shift, which is good to a few metres.</li>
+        <li>Four or more vertices on a common circle become an arc. The centre and radius are fitted in the file's own grid, so an arc drawn as 2 NM in the GIS comes back as exactly 2 NM. The arc table also gives the true ground radius.</li>
+        <li>Arc direction is the direction of travel around the centre as the boundary is listed. Use <em>Reverse direction</em> to list it the other way round, and <em>Start at</em> to choose the first and last point.</li>
+        <li>A curve drawn with fewer than four vertices is treated as straight lines.</li>
+      </ul>
+    </details>
+  </aside>
+
+  <!-- ─────────── Results ─────────── -->
+  <section class="col main">
+    <div class="results-head"><h2>Descriptions</h2><span class="count" id="count"></span></div>
+    <div class="empty" id="empty">
+      <p>Load a shapefile to see its boundary description here.</p>
+      <p>Each line is a point in <code>DDMMSSN DDDMMSSW</code> format, followed by <code>-</code> for a straight edge or <code>thence … by the arc of a circle …</code> for an arc.</p>
+    </div>
+    <div id="results"></div>
+  </section>
+</div>
+
+<script>
+// ---------- Shapefile → airspace boundary description: core logic ----------
+const NM = 1852;
+
+// ---------- ZIP (store / deflate) ----------
+async function inflateRaw(u8) {
+  const ds = new DecompressionStream('deflate-raw');
+  const stream = new Blob([u8]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function unzip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Not a valid ZIP file');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const lho = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + elen + clen;
+    if (name.endsWith('/') || name.includes('__MACOSX')) continue;
+    const ln = dv.getUint16(lho + 26, true), le = dv.getUint16(lho + 28, true);
+    const data = u8.subarray(lho + 30 + ln + le, lho + 30 + ln + le + csize);
+    let bytes;
+    if (method === 0) bytes = data.slice();
+    else if (method === 8) bytes = await inflateRaw(data);
+    else continue;
+    out.push({ name: name.split('/').pop(), path: name, bytes });
+  }
+  return out;
+}
+
+// ---------- SHP / DBF ----------
+function parseShp(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  if (dv.getInt32(0, false) !== 9994) throw new Error('Not a .shp file');
+  const len = dv.getInt32(24, false) * 2;
+  const shapes = [];
+  let p = 100;
+  while (p + 8 <= Math.min(len, u8.byteLength)) {
+    const clen = dv.getInt32(p + 4, false) * 2;
+    const rp = p + 8;
+    const type = dv.getInt32(rp, true);
+    if ([3, 5, 13, 15, 23, 25].includes(type)) {
+      const np = dv.getInt32(rp + 36, true), npts = dv.getInt32(rp + 40, true);
+      const parts = [];
+      for (let i = 0; i < np; i++) parts.push(dv.getInt32(rp + 44 + 4 * i, true));
+      const pb = rp + 44 + 4 * np, pts = [];
+      for (let i = 0; i < npts; i++) pts.push([dv.getFloat64(pb + 16 * i, true), dv.getFloat64(pb + 16 * i + 8, true)]);
+      const rings = parts.map((s, i) => pts.slice(s, i + 1 < np ? parts[i + 1] : npts));
+      shapes.push({ type, polygon: [5, 15, 25].includes(type), rings });
+    } else shapes.push(null);
+    p = rp + clen;
+  }
+  return shapes;
+}
+function parseDbf(u8) {
+  try {
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const n = dv.getUint32(4, true), hlen = dv.getUint16(8, true), rlen = dv.getUint16(10, true);
+    const fields = []; let p = 32, off = 1;
+    const dec = new TextDecoder('latin1');
+    while (p < hlen - 1 && u8[p] !== 0x0d) {
+      const name = dec.decode(u8.subarray(p, p + 11)).replace(/\0.*$/, '');
+      fields.push({ name, type: String.fromCharCode(u8[p + 11]), len: u8[p + 16], off });
+      off += u8[p + 16]; p += 32;
+    }
+    const recs = [];
+    for (let i = 0; i < n; i++) {
+      const b = hlen + i * rlen, r = {};
+      for (const f of fields) r[f.name] = dec.decode(u8.subarray(b + f.off, b + f.off + f.len)).trim();
+      recs.push(r);
+    }
+    return recs;
+  } catch (e) { return []; }
+}
+
+// ---------- WKT (.prj) ----------
+function parseWkt(s) {
+  let i = 0;
+  function ws() { while (/\s/.test(s[i])) i++; }
+  function node() {
+    ws();
+    if (s[i] === '"') { const j = s.indexOf('"', i + 1); const v = s.slice(i + 1, j); i = j + 1; return v; }
+    let m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i));
+    if (m) {
+      i += m[0].length; ws();
+      if (s[i] === '[' || s[i] === '(') {
+        i++; const kids = [];
+        while (true) { kids.push(node()); ws(); if (s[i] === ',') { i++; continue; } i++; break; }
+        return { k: m[0].toUpperCase(), c: kids };
+      }
+      return m[0];
+    }
+    m = /^[-+0-9.eE]+/.exec(s.slice(i)); i += m[0].length; return parseFloat(m[0]);
+  }
+  return node();
+}
+function find(n, k) {
+  if (!n || typeof n !== 'object') return null;
+  if (n.k === k) return n;
+  for (const c of n.c) { const r = find(c, k); if (r) return r; }
+  return null;
+}
+function crsFromPrj(text) {
+  const t = parseWkt(text.trim());
+  const sph = find(t, 'SPHEROID') || find(t, 'ELLIPSOID');
+  const datum = find(t, 'DATUM');
+  const a = sph ? sph.c[1] : 6378137, invf = sph ? sph.c[2] : 298.257223563;
+  const dname = datum ? String(datum.c[0]) : 'WGS84';
+  const crs = { name: t.c[0], a, f: invf ? 1 / invf : 0, datum: dname, warnings: [] };
+  crs.toWgs84 = datumShift(dname, crs);
+  if (t.k === 'GEOGCS') { crs.geographic = true; return crs; }
+  if (t.k !== 'PROJCS') throw new Error('Unsupported .prj: ' + t.k);
+  const proj = find(t, 'PROJECTION');
+  const pname = String(proj.c[0]).toLowerCase().replace(/[\s_]/g, '');
+  if (!/transversemercator|gauss/.test(pname)) throw new Error('Projection "' + proj.c[0] + '" is not supported yet (Transverse Mercator / UTM / British National Grid only).');
+  const P = {};
+  for (const c of t.c) if (c && c.k === 'PARAMETER') P[String(c.c[0]).toLowerCase()] = c.c[1];
+  const units = t.c.filter(c => c && c.k === 'UNIT');
+  crs.unit = units.length ? units[units.length - 1].c[1] : 1;
+  crs.tm = {
+    lon0: P.central_meridian ?? P.longitude_of_center ?? 0,
+    lat0: P.latitude_of_origin ?? P.latitude_of_center ?? 0,
+    k0: P.scale_factor ?? 1,
+    fe: (P.false_easting ?? 0), fn: (P.false_northing ?? 0),
+  };
+  return crs;
+}
+function presetCrs(id) {
+  if (id === 'wgs84') return { name: 'WGS 84 (lat/long)', geographic: true, a: 6378137, f: 1 / 298.257223563, datum: 'WGS84', toWgs84: null, warnings: [] };
+  if (id === 'bng') {
+    const c = { name: 'British National Grid (OSGB36)', a: 6377563.396, f: 1 / 299.3249646, datum: 'OSGB_1936', unit: 1, warnings: [],
+      tm: { lon0: -2, lat0: 49, k0: 0.9996012717, fe: 400000, fn: -100000 } };
+    c.toWgs84 = datumShift('OSGB_1936', c); return c;
+  }
+  const m = /^utm(\d+)([ns])$/.exec(id);
+  if (m) {
+    const z = +m[1];
+    return { name: `WGS 84 / UTM zone ${z}${m[2].toUpperCase()}`, a: 6378137, f: 1 / 298.257223563, datum: 'WGS84', toWgs84: null, unit: 1, warnings: [],
+      tm: { lon0: -183 + 6 * z, lat0: 0, k0: 0.9996, fe: 500000, fn: m[2] === 's' ? 10000000 : 0 } };
+  }
+  throw new Error('Unknown CRS');
+}
+function datumShift(name, crs) {
+  const n = name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (/WGS1984|WGS84|ETRS|ETRF|NAD83|GRS1980|ITRF/.test(n)) return null;
+  if (/OSGB|1936/.test(n)) {
+    crs.warnings.push('OSGB36 → WGS84 uses the standard 7-parameter Helmert shift (accurate to about 2–5 m, i.e. ~0.1–0.2″). For survey-grade results use OSTN15.');
+    return { tx: 446.448, ty: -125.157, tz: 542.060, s: -20.4894e-6, rx: 0.1502, ry: 0.2470, rz: 0.8421 };
+  }
+  crs.warnings.push(`Datum "${name}" is not recognised; coordinates are treated as WGS84 without a datum shift.`);
+  return null;
+}
+
+// ---------- Transverse Mercator (Krüger series) ----------
+function tmConsts(a, f) {
+  const n = f / (2 - f), n2 = n * n, n3 = n2 * n, n4 = n3 * n;
+  return {
+    A: a / (1 + n) * (1 + n2 / 4 + n4 / 64), n, e: Math.sqrt(f * (2 - f)),
+    al: [n / 2 - 2 * n2 / 3 + 5 * n3 / 16 + 41 * n4 / 180, 13 * n2 / 48 - 3 * n3 / 5 + 557 * n4 / 1440, 61 * n3 / 240 - 103 * n4 / 140, 49561 * n4 / 161280],
+    be: [n / 2 - 2 * n2 / 3 + 37 * n3 / 96 - n4 / 360, n2 / 48 + n3 / 15 - 437 * n4 / 1440, 17 * n3 / 480 - 37 * n4 / 840, 4397 * n4 / 161280],
+    de: [2 * n - 2 * n2 / 3 - 2 * n3 + 116 * n4 / 45, 7 * n2 / 3 - 8 * n3 / 5 - 227 * n4 / 45, 56 * n3 / 15 - 136 * n4 / 35, 4279 * n4 / 630],
+  };
+}
+const D2R = Math.PI / 180;
+function tmFwdRaw(K, lat, dlon) {
+  const phi = lat * D2R, l = dlon * D2R, s = Math.sin(phi);
+  const t = Math.sinh(Math.atanh(s) - K.e * Math.atanh(K.e * s));
+  const xp = Math.atan2(t, Math.cos(l)), ep = Math.atanh(Math.sin(l) / Math.sqrt(1 + t * t));
+  let xi = xp, eta = ep;
+  for (let j = 1; j <= 4; j++) { xi += K.al[j - 1] * Math.sin(2 * j * xp) * Math.cosh(2 * j * ep); eta += K.al[j - 1] * Math.cos(2 * j * xp) * Math.sinh(2 * j * ep); }
+  return [xi, eta];
+}
+function makeTM(a, f, p) {
+  const K = tmConsts(a, f);
+  const xi0 = tmFwdRaw(K, p.lat0, 0)[0];
+  return {
+    fwd(lon, lat) { const [xi, eta] = tmFwdRaw(K, lat, lon - p.lon0); return [p.fe + p.k0 * K.A * eta, p.fn + p.k0 * K.A * (xi - xi0)]; },
+    inv(E, N) {
+      const xi = (N - p.fn) / (p.k0 * K.A) + xi0, eta = (E - p.fe) / (p.k0 * K.A);
+      let xp = xi, ep = eta;
+      for (let j = 1; j <= 4; j++) { xp -= K.be[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta); ep -= K.be[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta); }
+      const chi = Math.asin(Math.sin(xp) / Math.cosh(ep));
+      let phi = chi; for (let j = 1; j <= 4; j++) phi += K.de[j - 1] * Math.sin(2 * j * chi);
+      return [p.lon0 + Math.atan2(Math.sinh(ep), Math.cos(xp)) / D2R, phi / D2R];
+    },
+  };
+}
+
+// ---------- Datum shift (Helmert via ECEF) ----------
+function geodToEcef(lon, lat, a, f) {
+  const e2 = f * (2 - f), p = lat * D2R, l = lon * D2R, N = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
+  return [N * Math.cos(p) * Math.cos(l), N * Math.cos(p) * Math.sin(l), N * (1 - e2) * Math.sin(p)];
+}
+function ecefToGeod(x, y, z, a, f) {
+  const e2 = f * (2 - f), p = Math.hypot(x, y);
+  let lat = Math.atan2(z, p * (1 - e2));
+  for (let i = 0; i < 10; i++) { const N = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2); lat = Math.atan2(z + e2 * N * Math.sin(lat), p); }
+  return [Math.atan2(y, x) / D2R, lat / D2R];
+}
+function helmert(lon, lat, crs) {
+  const h = crs.toWgs84, as = D2R / 3600;
+  const [x, y, z] = geodToEcef(lon, lat, crs.a, crs.f);
+  const s1 = 1 + h.s, rx = h.rx * as, ry = h.ry * as, rz = h.rz * as;
+  const X = h.tx + s1 * (x - rz * y + ry * z), Y = h.ty + s1 * (rz * x + y - rx * z), Z = h.tz + s1 * (-ry * x + rx * y + z);
+  return ecefToGeod(X, Y, Z, 6378137, 1 / 298.257223563);
+}
+function makeToWgs(crs) {
+  const tm = crs.tm ? makeTM(crs.a, crs.f, crs.tm) : null;
+  const u = crs.unit || 1;
+  return (x, y) => {
+    let lon, lat;
+    if (tm) [lon, lat] = tm.inv(x * u, y * u); else [lon, lat] = [x, y];
+    if (crs.toWgs84) [lon, lat] = helmert(lon, lat, crs);
+    return [lon, lat];
+  };
+}
+
+// ---------- Geodesic distance (Vincenty, WGS84) ----------
+function vincenty(lon1, lat1, lon2, lat2) {
+  const a = 6378137, f = 1 / 298.257223563, b = a * (1 - f);
+  const L = (lon2 - lon1) * D2R, U1 = Math.atan((1 - f) * Math.tan(lat1 * D2R)), U2 = Math.atan((1 - f) * Math.tan(lat2 * D2R));
+  const sU1 = Math.sin(U1), cU1 = Math.cos(U1), sU2 = Math.sin(U2), cU2 = Math.cos(U2);
+  let lam = L, it = 0, sS, cS, sig, sA, c2A, c2m;
+  do {
+    const sl = Math.sin(lam), cl = Math.cos(lam);
+    sS = Math.sqrt((cU2 * sl) ** 2 + (cU1 * sU2 - sU1 * cU2 * cl) ** 2);
+    if (sS === 0) return 0;
+    cS = sU1 * sU2 + cU1 * cU2 * cl; sig = Math.atan2(sS, cS);
+    sA = cU1 * cU2 * sl / sS; c2A = 1 - sA * sA; c2m = c2A ? cS - 2 * sU1 * sU2 / c2A : 0;
+    const C = f / 16 * c2A * (4 + f * (4 - 3 * c2A)), prev = lam;
+    lam = L + (1 - C) * f * sA * (sig + C * sS * (c2m + C * cS * (-1 + 2 * c2m * c2m)));
+    if (Math.abs(lam - prev) < 1e-12) break;
+  } while (++it < 200);
+  const u2 = c2A * (a * a - b * b) / (b * b), A = 1 + u2 / 16384 * (4096 + u2 * (-768 + u2 * (320 - 175 * u2))), B = u2 / 1024 * (256 + u2 * (-128 + u2 * (74 - 47 * u2)));
+  const dS = B * sS * (c2m + B / 4 * (cS * (-1 + 2 * c2m * c2m) - B / 6 * c2m * (-3 + 4 * sS * sS) * (-3 + 4 * c2m * c2m)));
+  return b * A * (sig - dS);
+}
+
+// ---------- Circle fit & segmentation ----------
+function fitCircle(pts) {
+  // algebraic (Kåsa) fit, centred for numerical stability
+  const n = pts.length; let mx = 0, my = 0;
+  for (const p of pts) { mx += p[0]; my += p[1]; } mx /= n; my /= n;
+  let Suu = 0, Svv = 0, Suv = 0, Suuu = 0, Svvv = 0, Suvv = 0, Svuu = 0;
+  for (const p of pts) {
+    const u = p[0] - mx, v = p[1] - my;
+    Suu += u * u; Svv += v * v; Suv += u * v; Suuu += u * u * u; Svvv += v * v * v; Suvv += u * v * v; Svuu += v * u * u;
+  }
+  const det = Suu * Svv - Suv * Suv;
+  if (Math.abs(det) < 1e-12) return null;
+  const b1 = 0.5 * (Suuu + Suvv), b2 = 0.5 * (Svvv + Svuu);
+  const uc = (b1 * Svv - b2 * Suv) / det, vc = (Suu * b2 - Suv * b1) / det;
+  const cx = uc + mx, cy = vc + my;
+  let R = 0; for (const p of pts) R += Math.hypot(p[0] - cx, p[1] - cy); R /= n;
+  let err = 0; for (const p of pts) err = Math.max(err, Math.abs(Math.hypot(p[0] - cx, p[1] - cy) - R));
+  return { cx, cy, R, err };
+}
+function sweep(pts, c) {
+  let tot = 0, sign = 0, prev = Math.atan2(pts[0][1] - c.cy, pts[0][0] - c.cx);
+  for (let i = 1; i < pts.length; i++) {
+    const a = Math.atan2(pts[i][1] - c.cy, pts[i][0] - c.cx);
+    let d = a - prev; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    if (Math.abs(d) > 1e-12) { const s = Math.sign(d); if (sign && s !== sign) return null; sign = s; }
+    tot += d; prev = a;
+  }
+  return tot;
+}
+
+/**
+ * ringM: array of [x,y] in metres (planar, closing duplicate removed)
+ * returns { start, segs:[{kind:'line'|'arc', i, j, cx, cy, R, dir, err, sweep}] } with indices into ringM (cyclic)
+ */
+function segmentRing(ringM, opt) {
+  const n = ringM.length, tolAbs = opt.tol, maxR = opt.maxR;
+  const at = k => ringM[((k % n) + n) % n];
+  const okFit = idx => {
+    const pts = idx.map(at); const c = fitCircle(pts);
+    if (!c || c.R > maxR || c.R < 5) return null;
+    if (c.err > Math.max(tolAbs, 1e-4 * c.R)) return null;
+    const sw = sweep(pts, c); if (sw === null) return null;
+    // reject near-collinear point sets (chord sagitta smaller than tolerance)
+    const sag = c.R * (1 - Math.cos(Math.min(Math.abs(sw), Math.PI) / 2));
+    if (sag < 5 * c.err + 0.01) return null;
+    return Object.assign(c, { sweep: sw });
+  };
+  const interior = i => !!okFit([i - 2, i - 1, i, i + 1, i + 2]);
+  const intr = Array.from({ length: n }, (_, i) => interior(i));
+  if (n >= 8 && intr.every(Boolean)) {
+    const c = okFit(Array.from({ length: n }, (_, i) => i));
+    if (c) return { circle: c };
+  }
+  const corners = [];
+  for (let i = 0; i < n; i++) if (!intr[i]) corners.push(i);
+  // greedy segmentation starting at a corner
+  const segsFrom = s => {
+    const segs = []; let i = 0;
+    while (i < n) {
+      let j = i + 3, best = null;
+      if (j <= n) { best = okFit(range(s + i, s + j)); }
+      if (best) {
+        while (j + 1 <= n) { const nx = okFit(range(s + i, s + j + 1)); if (!nx) break; best = nx; j++; }
+        segs.push({ kind: 'arc', i: (s + i) % n, j: (s + j) % n, cx: best.cx, cy: best.cy, R: best.R, err: best.err, sweep: best.sweep, dir: best.sweep > 0 ? 'anti-clockwise' : 'clockwise', npts: j - i + 1 });
+        i = j;
+      } else { segs.push({ kind: 'line', i: (s + i) % n, j: (s + i + 1) % n }); i++; }
+    }
+    return segs;
+  };
+  const range = (a, b) => { const r = []; for (let k = a; k <= b; k++) r.push(k); return r; };
+  // vertices that are real boundary points (start of a line or arc) given segmentation from first corner
+  const s0 = corners.length ? corners[0] : 0;
+  const segs0 = segsFrom(s0);
+  return { segs0, s0, segsFrom, n };
+}
+
+function mergeCollinear(segs, ringM, tol) {
+  // Merge consecutive line segments whose intermediate vertices lie within tol of the chord
+  const out = [];
+  for (const s of segs) {
+    const last = out[out.length - 1];
+    if (s.kind === 'line' && last && last.kind === 'line') {
+      const A = ringM[last.i], B = ringM[s.j];
+      const mids = last.mids ? [...last.mids, last.j] : [last.j];
+      const ok = mids.every(m => perpDist(ringM[m], A, B) < tol);
+      if (ok) { last.mids = mids; last.j = s.j; continue; }
+    }
+    out.push(Object.assign({}, s));
+  }
+  return out;
+}
+function perpDist(P, A, B) {
+  const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1;
+  return Math.abs((P[0] - A[0]) * dy - (P[1] - A[1]) * dx) / L;
+}
+
+// ---------- Formatting ----------
+function fmtAngle(v, degW, pos, neg, dp) {
+  const h = v >= 0 ? pos : neg; v = Math.abs(v);
+  const scale = Math.pow(10, dp);
+  let tot = Math.round(v * 3600 * scale); // in units of 10^-dp seconds
+  const perDeg = 3600 * scale, perMin = 60 * scale;
+  const d = Math.floor(tot / perDeg); tot -= d * perDeg;
+  const m = Math.floor(tot / perMin); tot -= m * perMin;
+  const s = tot / scale;
+  const ss = dp ? s.toFixed(dp).padStart(3 + dp, '0') : String(s).padStart(2, '0');
+  return String(d).padStart(degW, '0') + String(m).padStart(2, '0') + ss + h;
+}
+function fmtLL(lon, lat, dp) { return fmtAngle(lat, 2, 'N', 'S', dp) + ' ' + fmtAngle(lon, 3, 'E', 'W', dp); }
+function fmtRadius(nm, dp, trim) {
+  let s = nm.toFixed(dp);
+  if (trim && s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
+  return s;
+}
+
+/**
+ * Process one ring (source coords). Returns analysis usable for rendering text with any formatting.
+ */
+function analyseRing(ringSrc, crs, opt) {
+  let ring = ringSrc.slice();
+  const first = ring[0], last = ring[ring.length - 1];
+  if (ring.length > 1 && Math.abs(first[0] - last[0]) < 1e-9 && Math.abs(first[1] - last[1]) < 1e-9) ring.pop();
+  // drop consecutive duplicates
+  ring = ring.filter((p, i) => { const q = ring[(i - 1 + ring.length) % ring.length]; return i === 0 || p[0] !== q[0] || p[1] !== q[1]; });
+  const toWgs = makeToWgs(crs);
+  let ll = ring.map(p => toWgs(p[0], p[1]));
+  const llFirst = toWgs(ringSrc[0][0], ringSrc[0][1]), llLast = toWgs(ringSrc[ringSrc.length - 1][0], ringSrc[ringSrc.length - 1][1]);
+  const closedInput = Math.hypot((llFirst[0] - llLast[0]) * Math.cos(llFirst[1] * D2R), llFirst[1] - llLast[1]) * D2R * 6371008.8 < 0.01;
+  // remove near-duplicate vertices (incl. an inexact closing vertex), < 1 mm apart
+  {
+    const R = 6371008.8, dist = (a, b) => Math.hypot((a[0] - b[0]) * D2R * R * Math.cos(a[1] * D2R), (a[1] - b[1]) * D2R * R);
+    const keep = [];
+    for (let i = 0; i < ll.length; i++) if (!keep.length || dist(ll[i], ll[keep[keep.length - 1]]) > 1e-3) keep.push(i);
+    while (keep.length > 1 && dist(ll[keep[keep.length - 1]], ll[keep[0]]) <= 1e-3) keep.pop();
+    ring = keep.map(i => ring[i]); ll = keep.map(i => ll[i]);
+  }
+  // planar metres for fitting: source grid if projected, local TM if geographic
+  let ringM, planeToLL, plane;
+  if (crs.geographic) {
+    const lon0 = ll.reduce((s, p) => s + p[0], 0) / ll.length, lat0 = ll.reduce((s, p) => s + p[1], 0) / ll.length;
+    const tm = makeTM(6378137, 1 / 298.257223563, { lon0, lat0, k0: 1, fe: 0, fn: 0 });
+    ringM = ll.map(p => tm.fwd(p[0], p[1]));
+    planeToLL = (x, y) => tm.inv(x, y);
+    plane = 'local';
+  } else {
+    const u = crs.unit || 1;
+    ringM = ring.map(p => [p[0] * u, p[1] * u]);
+    planeToLL = (x, y) => toWgs(x / u, y / u);
+    plane = 'grid';
+  }
+  // signed area for orientation
+  let A2 = 0; for (let i = 0; i < ringM.length; i++) { const a = ringM[i], b = ringM[(i + 1) % ringM.length]; A2 += a[0] * b[1] - b[0] * a[1]; }
+  const seg = segmentRing(ringM, opt);
+  return { ring, ll, ringM, planeToLL, plane, seg, closedInput, orientation: A2 > 0 ? 'anti-clockwise' : 'clockwise', area: Math.abs(A2) / 2 };
+}
+
+function buildDescription(an, opt) {
+  // opt: startIdx (vertex index or null), reverse, dp, rdp, rtrim, merge, tol
+  const { seg, ll, ringM, planeToLL } = an;
+  if (seg.circle) {
+    const c = seg.circle, [lon, lat] = planeToLL(c.cx, c.cy);
+    const nm = c.R / NM;
+    return { text: `A circle radius ${fmtRadius(nm, opt.rdp, opt.rtrim)} NM centred on ${fmtLL(lon, lat, opt.dp)}`,
+      arcs: [{ cx: c.cx, cy: c.cy, R: c.R, nm, err: c.err, centreLL: [lon, lat], ground: vincenty(lon, lat, ll[0][0], ll[0][1]) }], segs: [], corners: [] };
+  }
+  const n = seg.n;
+  let segs = seg.segs0;
+  // all segment start vertices are valid starting points
+  const starts = segs.map(s => s.i);
+  let s = opt.startIdx != null && starts.includes(opt.startIdx) ? opt.startIdx : seg.s0;
+  // rotate so it starts at s
+  const k = segs.findIndex(x => x.i === s);
+  segs = segs.slice(k).concat(segs.slice(0, k));
+  if (opt.merge) segs = mergeCollinear(segs, ringM, opt.tol);
+  if (opt.reverse) {
+    segs = segs.slice().reverse().map(x => Object.assign({}, x, { i: x.j, j: x.i, sweep: x.sweep ? -x.sweep : x.sweep, dir: x.kind === 'arc' ? (x.dir === 'clockwise' ? 'anti-clockwise' : 'clockwise') : undefined }));
+  }
+  const lines = [], arcs = [];
+  for (const g of segs) {
+    const [lon, lat] = ll[g.i];
+    const p = fmtLL(lon, lat, opt.dp);
+    if (g.kind === 'line') lines.push(p + ' -');
+    else {
+      const [clon, clat] = planeToLL(g.cx, g.cy);
+      const nm = g.R / NM;
+      const ground = (vincenty(clon, clat, ll[g.i][0], ll[g.i][1]) + vincenty(clon, clat, ll[g.j][0], ll[g.j][1])) / 2;
+      arcs.push(Object.assign({}, g, { nm, centreLL: [clon, clat], ground }));
+      lines.push(`${p} thence ${g.dir} by the arc of a circle radius ${fmtRadius(nm, opt.rdp, opt.rtrim)} NM centred on ${fmtLL(clon, clat, opt.dp)} to`);
+    }
+  }
+  const [lon0, lat0] = ll[segs[0].i];
+  lines.push(fmtLL(lon0, lat0, opt.dp));
+  return { text: lines.join('\n'), segs, arcs, starts };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { unzip, parseShp, parseDbf, crsFromPrj, presetCrs, analyseRing, buildDescription, fmtLL, makeToWgs };
+
+</script>
+<script>
+const state = { datasets: [], dp: 'both', rdp: 2, ringOpts: {} };
+const $ = id => document.getElementById(id);
+
+function setSeg(id, val, cb) {
+  const el = $(id);
+  const paint = v => el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
+  paint(val);
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; paint(b.dataset.v); cb(b.dataset.v); render(); });
+}
+setSeg('dpSeg', state.dp, v => state.dp = v);
+setSeg('rdpSeg', state.rdp, v => state.rdp = +v);
+['rtrim', 'merge'].forEach(id => $(id).addEventListener('change', render));
+$('crs').addEventListener('change', () => { analyseAll(); render(); });
+$('tol').addEventListener('change', () => { analyseAll(); render(); });
+
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => handleFiles([...e.dataTransfer.files]));
+$('file').addEventListener('change', e => { handleFiles([...e.target.files]); e.target.value = ''; });
+
+async function handleFiles(files) {
+  const errors = [];
+  const entries = [];
+  for (const f of files) {
+    const buf = await f.arrayBuffer();
+    if (/\.zip$/i.test(f.name)) {
+      try { (await unzip(buf)).forEach(x => entries.push({ name: x.name, bytes: x.bytes, from: f.name })); }
+      catch (e) { errors.push(`${f.name}: ${e.message}`); }
+    } else entries.push({ name: f.name, bytes: new Uint8Array(buf), from: f.name });
+  }
+  const groups = {};
+  for (const e of entries) {
+    const m = /^(.*)\.([^.]+)$/.exec(e.name); if (!m) continue;
+    const base = m[1], ext = m[2].toLowerCase();
+    (groups[base] = groups[base] || {})[ext] = e.bytes;
+  }
+  const added = [];
+  for (const [base, g] of Object.entries(groups)) {
+    if (!g.shp) continue;
+    try {
+      const shapes = parseShp(g.shp);
+      const recs = g.dbf ? parseDbf(g.dbf) : [];
+      const prj = g.prj ? new TextDecoder().decode(g.prj) : null;
+      added.push({ base, shapes, recs, prj });
+    } catch (e) { errors.push(`${base}: ${e.message}`); }
+  }
+  if (!added.length && !errors.length) errors.push('No .shp file found in what was dropped.');
+  state.datasets = added.length ? added : state.datasets;
+  state.errors = errors;
+  state.ringOpts = added.length ? {} : state.ringOpts;
+  analyseAll(); render();
+}
+
+function analyseAll() {
+  const tol = Math.max(0.01, parseFloat($('tol').value) || 1);
+  for (const ds of state.datasets) {
+    ds.error = null; ds.rings = [];
+    let crs;
+    try {
+      const choice = $('crs').value;
+      if (choice !== 'auto') crs = presetCrs(choice);
+      else if (ds.prj) crs = crsFromPrj(ds.prj);
+      else throw new Error('No .prj file was found, so the coordinate system is unknown. Pick one from "Coordinate system" above.');
+    } catch (e) { ds.error = e.message; continue; }
+    ds.crs = crs;
+    ds.shapes.forEach((sh, fi) => {
+      if (!sh) return;
+      sh.rings.forEach((ring, ri) => {
+        try {
+          const an = analyseRing(ring, crs, { tol, maxR: 300 * 1852 });
+          ds.rings.push({ fi, ri, an, closed: sh.polygon || an.closedInput });
+        } catch (e) { ds.rings.push({ fi, ri, error: e.message }); }
+      });
+    });
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function featureLabel(ds, fi) {
+  const r = ds.recs[fi] || {};
+  const key = Object.keys(r).find(k => /^(name|ident|id|label|designator|title)$/i.test(k) && r[k]) || Object.keys(r).find(k => r[k] && isNaN(+r[k]));
+  return key ? r[key] : null;
+}
+
+function render() {
+  const out = $('results'); out.innerHTML = '';
+  $('empty').hidden = state.datasets.length > 0 || (state.errors || []).length > 0;
+  $('count').textContent = state.datasets.length ? state.datasets.reduce((n, d) => n + (d.rings ? d.rings.length : 0), 0) + ' boundar' + (state.datasets.reduce((n, d) => n + (d.rings ? d.rings.length : 0), 0) === 1 ? 'y' : 'ies') : '';
+  (state.errors || []).forEach(e => out.insertAdjacentHTML('beforeend', `<div class="err">${esc(e)}</div>`));
+  const dps = state.dp === 'both' ? [0, 2] : [+state.dp];
+  for (const ds of state.datasets) {
+    if (ds.error) { out.insertAdjacentHTML('beforeend', `<div class="err"><strong>${esc(ds.base)}</strong>: ${esc(ds.error)}</div>`); continue; }
+    const multi = ds.rings.length > 1;
+    ds.rings.forEach(rg => {
+      const key = `${ds.base}|${rg.fi}|${rg.ri}`;
+      const label = featureLabel(ds, rg.fi);
+      let title = esc(ds.base);
+      if (multi) title += ` · feature ${rg.fi + 1}${rg.ri ? `, ring ${rg.ri + 1}` : ''}`;
+      if (label) title += ` · ${esc(label)}`;
+      const card = document.createElement('section'); card.className = 'card';
+      if (rg.error) { card.innerHTML = `<div class="card-h"><h2>${title}</h2></div><div class="out"><div class="err">${esc(rg.error)}</div></div>`; out.appendChild(card); return; }
+      const ro = state.ringOpts[key] = state.ringOpts[key] || { startIdx: null, reverse: false };
+      const base = { startIdx: ro.startIdx, reverse: ro.reverse, rdp: state.rdp, rtrim: $('rtrim').checked, merge: $('merge').checked, tol: parseFloat($('tol').value) || 1 };
+      const descs = dps.map(dp => ({ dp, d: buildDescription(rg.an, Object.assign({ dp }, base)) }));
+      const d0 = descs[0].d;
+      const warnings = [...ds.crs.warnings];
+      if (!rg.closed) warnings.push('This shape is an open line, not a closed polygon. The description closes it back to its first point.');
+      d0.arcs.forEach((a, k) => {
+        const r = a.nm, rounded = Math.round(r * Math.pow(10, state.rdp)) / Math.pow(10, state.rdp);
+        if (Math.abs(r - Math.round(r * 10) / 10) > 0.003) warnings.push(`Arc ${k + 1} has a fitted radius of ${r.toFixed(3)} NM, which is not a round figure. Check it against the intended value.`);
+      });
+
+      // header + options
+      const corners = d0.starts || [];
+      const startSel = corners.length ? `<label class="f inline">Start at <select data-k="start">${corners.map(i => {
+        const [lon, lat] = rg.an.ll[i];
+        return `<option value="${i}" ${(ro.startIdx === i || (ro.startIdx == null && i === corners[0])) ? 'selected' : ''}>${fmtLL(lon, lat, 0)} (vertex ${i + 1})</option>`; }).join('')}</select></label>` : '';
+      card.innerHTML = `
+        <div class="card-h">
+          <h2>${title}</h2>
+          <span class="meta">${esc(ds.crs.name)} · ${rg.an.ring.length} vertices · ${d0.arcs.length} arc${d0.arcs.length === 1 ? '' : 's'} · area ${(rg.an.area / NM / NM).toFixed(1)} NM²</span>
+          <span class="spacer"></span>
+          <div class="ringopts">${startSel}
+            ${corners.length ? `<label class="chk"><input type="checkbox" data-k="rev" ${ro.reverse ? 'checked' : ''}> Reverse direction</label>` : ''}
+          </div>
+        </div>
+        <div class="body">
+          <div class="out">
+            ${descs.map(({ dp, d }) => `<div class="block"><div class="block-h"><span>${dp === 0 ? 'Whole seconds' : dp + ' dp seconds'}</span><button class="btn small copy" data-t="${esc(d.text)}">Copy</button></div><pre>${esc(d.text)}</pre></div>`).join('')}
+            ${warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('')}
+            ${d0.arcs.length ? arcTable(d0.arcs) : ''}
+          </div>
+          <div class="prev">${preview(rg.an, d0, ro.reverse)}
+            <div class="legend"><span><i style="background:var(--accent)"></i>Straight</span><span><i style="background:var(--arc)"></i>Arc</span><span>+ arc centre</span><span>● start</span></div>
+          </div>
+        </div>`;
+      card.querySelector('[data-k=start]')?.addEventListener('change', e => { ro.startIdx = +e.target.value; render(); });
+      card.querySelector('[data-k=rev]')?.addEventListener('change', e => { ro.reverse = e.target.checked; render(); });
+      out.appendChild(card);
+    });
+  }
+  out.querySelectorAll('.copy').forEach(b => b.addEventListener('click', () => copyText(b)));
+}
+
+function arcTable(arcs) {
+  return `<div class="tw"><table><thead><tr><th>Arc</th><th>Direction</th><th>Radius (fitted)</th><th>Grid / ground</th><th>Centre</th><th>Points</th><th>Fit error</th></tr></thead><tbody>${arcs.map((a, k) => `
+    <tr><td>${k + 1}</td><td class="dir">${a.dir}</td><td class="num">${a.nm.toFixed(4)} NM</td>
+    <td class="num">${a.R.toFixed(2)} m<br>${a.ground.toFixed(2)} m</td>
+    <td class="num">${fmtLL(a.centreLL[0], a.centreLL[1], 2)}</td><td class="num">${a.npts ?? ''}</td>
+    <td class="num">${a.err < 0.001 ? '&lt;1 mm' : a.err.toFixed(3) + ' m'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function preview(an, d, reverse) {
+  const pts = an.ringM; let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  const ext = p => { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); };
+  pts.forEach(ext); d.arcs.forEach(a => ext([a.cx, a.cy]));
+  const W = 300, H = 260, pad = 16, s = Math.min((W - 2 * pad) / (maxx - minx || 1), (H - 2 * pad) / (maxy - miny || 1));
+  const ox = (W - s * (maxx - minx)) / 2, oy = (H - s * (maxy - miny)) / 2;
+  const X = p => (ox + (p[0] - minx) * s).toFixed(1), Y = p => (H - oy - (p[1] - miny) * s).toFixed(1);
+  const n = pts.length; let paths = '';
+  const walk = (i, j, rev) => { const r = []; let k = i; r.push(pts[k]); while (k !== j) { k = (k + (rev ? -1 : 1) + n) % n; r.push(pts[k]); } return r; };
+  if (!d.segs.length) { paths += `<polygon points="${pts.map(p => X(p) + ',' + Y(p)).join(' ')}" fill="none" stroke="var(--arc)" stroke-width="2"/>`; }
+  d.segs.forEach(g => {
+    const poly = walk(g.i, g.j, reverse);
+    paths += `<polyline points="${poly.map(p => X(p) + ',' + Y(p)).join(' ')}" fill="none" stroke="${g.kind === 'arc' ? 'var(--arc)' : 'var(--accent)'}" stroke-width="2" stroke-linejoin="round"/>`;
+  });
+  d.arcs.forEach(a => {
+    const c = [a.cx, a.cy];
+    paths += `<line x1="${X(c)}" y1="${Y(c)}" x2="${X(pts[a.i])}" y2="${Y(pts[a.i])}" stroke="var(--muted)" stroke-dasharray="3 3" stroke-width="1"/>`;
+    paths += `<path d="M${+X(c) - 5} ${Y(c)}h10M${X(c)} ${+Y(c) - 5}v10" stroke="var(--arc)" stroke-width="1.5"/>`;
+  });
+  d.segs.forEach((g, k) => { paths += `<circle cx="${X(pts[g.i])}" cy="${Y(pts[g.i])}" r="${k === 0 ? 4.5 : 2.5}" fill="${k === 0 ? 'var(--ink)' : 'var(--panel)'}" stroke="var(--ink)" stroke-width="1.2"/>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Boundary preview">${paths}</svg>`;
+}
+
+async function copyText(b) {
+  const t = b.dataset.t;
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    const pre = b.closest('.block').querySelector('pre'); const r = document.createRange(); r.selectNodeContents(pre);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    b.textContent = 'Selected – press Ctrl+C'; return;
+  }
+  b.textContent = 'Copied'; b.classList.add('done');
+  setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 1500);
+}
+
+</script>
+</body>
+</html>
