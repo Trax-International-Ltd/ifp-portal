@@ -380,7 +380,7 @@ details p,details li{max-width:74ch;font-size:14px}
         <li><strong>Colours.</strong> With "Colour track by compliance" on, the nominal track is green where no limits are exceeded, amber where a check needs attention and red where a limit is exceeded. Each finding colours the part of the track it applies to: the leg into a waypoint, the leg out of it or the turn itself. The dashed earliest-turn track is coloured by its own findings. Achieved profile altitudes appear under each waypoint's constraint: green when the constraint is met, red when it is not.</li>
         <li><strong>CAS containment.</strong> The nominal track, at its profile altitude, must be inside a CTR, CTA or TMA of Class A–E (or upper FIR/FRA airspace). Stretches that are not are shaded red and listed with the reason: outside the lateral limits, or below the base of the CTA overhead. ATZs and TMZs do not count. Optional vertical and lateral buffers are on the Criteria tab. Flight-level limits are compared directly with altitudes, so allow for QNH near FL boundaries.</li>
         <li><strong>Importing coding tables.</strong> Import reads Excel coding tables and text-based AIP PDFs. Fixes (IF, TF, DF, CF, RF) become waypoints using the table coordinates, or the AIP position when none is given. Remarks set the IAF, IF, FAF and MAPt. A CA after the MAPt becomes the climb-then-turn. The turn after the climb uses the direction on the CA row, or the next row's if the CA row has none; a conflict between the two is listed as a note. A CA with no fix after it, or an FM leg, ends at a placeholder waypoint placed where the climb reaches its altitude (or 5 NM for FM). Holds mark the MAHF and are not drawn. Speed limits in the table cap the segment speed. Anything approximated or skipped is listed under Findings as an Import note.</li>
-        <li><strong>Conventional missed approach.</strong> Choose Conventional on the MAPt's leg to turn at an altitude onto a track. The SOC is OCA less the height loss, placed using the ILS method (−900 m + (OCH − HL) / tan GP). The turn altitude is reached climbing from the SOC at the MACG. c (default 6 s at TAS plus a 30 kt tailwind) is for protection areas, so it is not added to the nominal track unless you switch it on. The earliest turn point is the DME fix, if set ("whichever is later"), otherwise the SOC. Both turn paths and the swathe between them are drawn, with the climb to the next altitude and, when set, a further climb once passing a DME range after the turn begins (plus c on the latest path if c is on). The whole swathe is checked for CAS containment. Waypoints after the MAPt are kept, and the first one sets where the swathe ends.</li>
+        <li><strong>Conventional missed approach.</strong> Choose Conventional on the MAPt's leg to turn at an altitude onto a track. The SOC is OCA less the height loss, placed using the ILS method (−900 m + (OCH − HL) / tan GP). The turn altitude is reached climbing from the SOC at the MACG. c (default 6 s at TAS plus a 30 kt tailwind) is for protection areas, so it is not added to the nominal track unless you switch it on. The earliest turn point is the best case: the aircraft is already at the turn altitude, so it turns at the MAPt, or at the DME fix if set and later ("whichever is later"). Both turn paths and the swathe between them are drawn, with the climb to the next altitude and, when set, a further climb once passing a DME range after the turn begins (plus c on the latest path if c is on). The whole swathe is checked for CAS containment. Waypoints after the MAPt are kept, and the first one sets where the swathe ends.</li>
         <li><strong>Legs.</strong> TF legs with fly-by or fly-over waypoints, and RF legs. A fly-over turn is followed by a direct-to the next waypoint. An RF leg is the arc tangent to the incoming track that passes through the next waypoint; its radius is checked against the bank limit at the segment speed.</li>
         <li><strong>Turns.</strong> TAS comes from the segment IAS at the higher of the altitudes at the start and end of the turn, with the option's ISA deviation. Rate of turn is capped at 3°/s. Speed and bank for a turn come from the segment that follows the waypoint.</li>
         <li><strong>Approach profile.</strong> Constrained altitudes before the MAPt are planned altitudes and are interpolated along track. The final gradient runs from the FAF to the threshold crossing height. The missed approach climbs from the MAPt at the missed approach gradient, and at-or-above constraints are checked against it.</li>
@@ -1223,11 +1223,12 @@ function convEnv(o,P,next){
 function convBuild(o,res,w,next,P){
   const env=convEnv(o,P,next),cv=w.conv;if(!cv)return;
   if(cv.contOn&&cv.contFix){const fx=convFix(cv.contFix);if(fx)env.dmeFrom=(x,y)=>gcNM(P.inv(x,y),fx);}
+  {const mN=res.N.find(n=>n.role==='MAPt');if(mN){const ru=u(env.rt);env.mapX=(mN.x*ru.x+mN.y*ru.y)*1852;}} // MAPt, metres past the THR
   res.conv=CONV.compute(cv,env);res.conv.p=cv;res.conv.env=env;res.conv.next=next;
   const iM=res.N.findIndex(n=>n.role==='MAPt'),k=res.conv;
   const F=(lvl,msg)=>res.F.push({lvl,j:iM,sc:'node',tag:'Conv MA',msg});
   F('info',`SOC ${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} the THR at ${fmt(k.soc.alt)} ft. ${fmt(cv.ta)} ft is reached ${fmt(k.dTA)} m (${fmt(k.dTA/1852,2)} NM) past the THR at ${fmt(env.macg,1)}%.`);
-  F('info',`Latest TP ${fmt(k.latestX)} m (${fmt(k.latestX/1852,2)} NM) past the THR, ${cv.cOn?`including c of ${fmt(k.cM)} m (${cv.cSec} s at ${fmt(k.tasC)} kt, ${cv.tail} kt tailwind)`:`without c (nominal track; c would add ${fmt(k.cM)} m)`}. Earliest TP ${cv.dmeOn?`${esc(cv.dmeName||'DME')} D${fmt(+cv.dmeDist||0,1)}`:'at the SOC'}, ${fmt(k.earliestX/1852,2)} NM past the THR.`);
+  F('info',`Latest TP ${fmt(k.latestX)} m (${fmt(k.latestX/1852,2)} NM) past the THR, ${cv.cOn?`including c of ${fmt(k.cM)} m (${cv.cSec} s at ${fmt(k.tasC)} kt, ${cv.tail} kt tailwind)`:`without c (nominal track; c would add ${fmt(k.cM)} m)`}. Earliest TP (best case, aircraft already at ${fmt(cv.ta)} ft) ${cv.dmeOn&&k.dmeX!=null&&k.dmeX>=(k.mapX??-1e9)?`at ${esc(cv.dmeName||'the DME')} D${fmt(+cv.dmeDist||0,1)}`:'at the MAPt'}, ${fmt(k.earliestX/1852,2)} NM ${k.earliestX<0?'before':'past'} the THR.`);
   F('info',`Turn ${cv.dir==='L'?'left':'right'} ${fmt(k.sweep,0)}° onto ${String(Math.round(+cv.trk)%360).padStart(3,'0')}°T, radius ${fmt(k.r,2)} NM at ${fmt(k.Vt)} kt TAS (${env.ias} kt IAS, ${env.bank}° bank). The swathe between the turn paths is ${fmt((k.latestX-k.earliestX)/1852,2)} NM long before the turn.`);
   if(cv.contOn&&!cv.contFix)F('warn',`Enter the DME for the climb to ${fmt(cv.finalAlt)} ft (for example LON). Until then the climb is not drawn.`);
   if(cv.contOn&&cv.contFix&&!env.dmeFrom)F('warn',`${esc(cv.contFix)} was not found in the AIP data, so the climb from ${fmt(cv.initAlt)} ft to ${fmt(cv.finalAlt)} ft is not drawn. Check the identifier, or enter coordinates.`);
@@ -1511,7 +1512,7 @@ function drawConv(c,colour,stCol,boxes){
   mark(k.socPt,`SOC ${fmt(k.soc.alt)} ft`,14,false,true);
   if(k.dTA+1<k.latestX)mark(k.taPt,`${fmt(cv.ta)} ft · ${fmt(k.dTA/1852,2)} NM`,-12,false,true);
   mark(k.late.TP,`Latest TP ${fmt(k.latestX/1852,2)} NM${cv.cOn?` (c ${fmt(k.cM)} m)`:k.latestX-k.dTA<1?` · ${fmt(cv.ta)} ft`:''}`,14,true,true);
-  mark(k.early.TP,`Earliest TP ${cv.dmeOn?(cv.dmeName?esc(cv.dmeName)+' ':'')+'D'+fmt(+cv.dmeDist||0,1):''}`,28,true,true);
+  mark(k.early.TP,`Earliest TP · already at ${fmt(cv.ta)} ft${cv.dmeOn&&k.dmeX!=null&&k.dmeX>=(k.mapX??-1e9)?' · '+(cv.dmeName?esc(cv.dmeName)+' ':'')+'D'+fmt(+cv.dmeDist||0,1):' · MAPt'}`,28,true,true);
   [k.late,k.early].forEach((pth,i)=>{
     if(pth.initPt&&pth.sInit>pth.sTP+.05)mark(pth.initPt,`${fmt(pth.hInit)} ft${i?' (earliest)':''}`,i?14:-12,false);
     if(pth.climb2Pt)mark(pth.climb2Pt,`Climb to ${fmt(cv.finalAlt)}${i?'':` (${esc(cv.contFix)} D${fmt(+cv.contDist,1)}${pth.c2NM?' + c':''})`}`,i?14:-12,false);
@@ -1716,7 +1717,7 @@ function convFields(cv,o){
       <dt>${fmt(cv.ta)} ft reached</dt><dd>${fmt(k.dTA)} m · ${fmt(k.dTA/1852,2)} NM</dd>
       <dt>c${cv.cOn?'':' (not applied)'}</dt><dd>${fmt(k.cM)} m at ${fmt(k.tasC)} kt</dd>
       <dt>Latest TP</dt><dd>${fmt(k.latestX)} m · ${fmt(k.latestX/1852,2)} NM</dd>
-      <dt>Earliest TP</dt><dd>${fmt(k.earliestX)} m · ${fmt(k.earliestX/1852,2)} NM</dd>
+      <dt>Earliest TP (at ${fmt(cv.ta)} ft)</dt><dd>${fmt(k.earliestX)} m · ${fmt(k.earliestX/1852,2)} NM</dd>
       <dt>Turn radius</dt><dd>${fmt(k.r,2)} NM · ${fmt(k.sweep,0)}°</dd></dl>`:''}
     <p class="hint">Speed (${(o.speeds&&o.speeds.missed)||IFP.SPEEDS[o.cat||'C'].missed} kt), bank, ISA and MACG come from Setup. Distances are in metres past the THR, as in the workbook.</p>
   </div>`;
@@ -1943,7 +1944,7 @@ $('kmlfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f
      SOC to turn altitude      = (TA - SOCalt)*0.3048 / MACG
      THR to turn altitude      = that - SOC(OAS x)
      c                         = (TAS at TA + tailwind) * cSec
-     latest TP = max(THR->TA (+ c if switched on), DME point); earliest TP = DME point (or the SOC when there is no DME condition) */
+     latest TP = max(THR->TA (+ c if switched on), earliest TP); earliest TP = aircraft already at the turn altitude: the MAPt, or the DME point if later */
 var CONV=(function(){
   var D2R=Math.PI/180,M=1852,FTM=0.3048;
   function n360(a){return ((a%360)+360)%360;}
@@ -1967,7 +1968,10 @@ var CONV=(function(){
     var tasC=tas(env.ias,p.ta,env.isa)+(+p.tail||0), cM=tasC/3600*(+p.cSec||0)*M;
     var dmeX=p.dmeOn?(+p.dmeDist||0)*M:null;
     var cApp=p.cOn?cM:0; // c is for protection areas only; the nominal track leaves it out unless asked
-    var latestX=Math.max(dTA+cApp,dmeX!=null?dmeX:-1e9), earliestX=dmeX!=null?dmeX:S.pos;
+    // earliest turn = best case: the aircraft is already at the turn altitude, so it turns at the MAPt, or at the DME fix if that is later
+    var mapX=env.mapX!=null?env.mapX:null;
+    var earliestX=Math.max(dmeX!=null?dmeX:-1e9,mapX!=null?mapX:-1e9);if(earliestX<-1e8)earliestX=S.pos;
+    var latestX=Math.max(dTA+cApp,earliestX);
     if(latestX<earliestX)latestX=earliestX;
     var Vt=tas(env.ias,p.ta,env.isa), r=turnR(Vt,env.bank), sg=p.dir==='L'?-1:1, trk=n360(+p.trk||0);
     var sweep=sg>0?n360(trk-rt):n360(rt-trk); if(sweep>359.5)sweep=0;
@@ -2022,7 +2026,7 @@ var CONV=(function(){
     var endE=ep.length?ep[ep.length-1]:early.TP,lastL=poly[poly.length-1];
     // close across the ends perpendicular to the track
     ep.reverse();poly=poly.concat(ep);poly.push(early.TP);
-    return {soc:S,socPt:add({x:0,y:0},u(rt),S.pos/M),d48:d48,dTA:dTA,taPt:add({x:0,y:0},u(rt),dTA/M),tasC:tasC,cM:cM,cApp:cApp,latestX:latestX,earliestX:earliestX,
+    return {soc:S,socPt:add({x:0,y:0},u(rt),S.pos/M),d48:d48,dTA:dTA,taPt:add({x:0,y:0},u(rt),dTA/M),tasC:tasC,cM:cM,cApp:cApp,mapX:mapX,latestX:latestX,earliestX:earliestX,
       r:r,Vt:Vt,sweep:sweep,late:late,early:early,mids:mids,poly:poly,notes:notes,dmeX:dmeX};
   }
   return {compute:compute,defaults:defaults,soc:soc,tas:tas};
