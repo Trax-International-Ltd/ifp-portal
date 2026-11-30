@@ -1246,6 +1246,27 @@ function casWhy(C,seg,lls,vb){
   const above=lat.filter(a=>a.lof>h-0.5).sort((x,y)=>x.lof-y.lof)[0];
   return above?`below the base of ${above.short} (${above.lo}, Class ${above.c})`:'above the top of controlled airspace';
 }
+// Mesh between the nine paths (earliest to latest), each cell marked contained or not, for shading the swathe
+function convMesh(k,P,vb){
+  // rows: up to the end of the turn by fraction of each path; after it, at common distances along the final track so rows run straight across
+  const M=50,T=180,ru=u(k.env.rt),tu=u(+k.p.trk),st=q=>q.x*tu.x+q.y*tu.y;
+  const prep=k.fam.map(pth=>{let pts=pth.pts.filter(q=>q.h!=null||q.h0!=null);
+    if(pth===k.late)pts=pts.filter(q=>q.seg!=='str'||(q.p.x*ru.x+q.p.y*ru.y)*1852>=k.earliestX-1);
+    pts=pts.map(q=>({x:q.p.x,y:q.p.y,h:q.h!=null?q.h:q.h0,trk:q.seg==='trk'}));
+    const iT=pts.findIndex(q=>q.trk);return {pre:iT>0?pts.slice(0,iT):pts.slice(0,1),trk:iT>0?pts.slice(iT-1):pts};});
+  const lerp=(a,b,c)=>({x:a.x+(b.x-a.x)*c,y:a.y+(b.y-a.y)*c,h:a.h+(b.h-a.h)*c});
+  const byFrac=(pts,n)=>{let L=0;const cum=pts.map((q,i)=>i?(L+=Math.hypot(q.x-pts[i-1].x,q.y-pts[i-1].y)):0),out=[];let j=1;
+    if(pts.length<2)return Array.from({length:n+1},()=>Object.assign({},pts[0]));
+    for(let m=0;m<=n;m++){const t=L*m/n;while(j<pts.length-1&&cum[j]<t)j++;out.push(lerp(pts[j-1],pts[j],Math.max(0,Math.min(1,(t-cum[j-1])/((cum[j]-cum[j-1])||1)))));}return out;};
+  const s0=Math.max(...prep.map(p=>st(p.trk[0]))),s1=Math.min(...prep.map(p=>st(p.trk[p.trk.length-1])));
+  const atSt=(pts,v)=>{for(let i=1;i<pts.length;i++){const a=st(pts[i-1]),b=st(pts[i]);if((v>=a&&v<=b)||(v<=a&&v>=b))return lerp(pts[i-1],pts[i],(v-a)/((b-a)||1));}return Object.assign({},v<st(pts[0])?pts[0]:pts[pts.length-1]);};
+  const lines=prep.map(p=>byFrac(p.pre,M).concat(s1>s0?Array.from({length:T+1},(_,i)=>atSt(p.trk,s0+(s1-s0)*i/T)):[]));
+  const bb=[180,90,-180,-90];lines.flat().forEach(q=>{const g=P.inv(q.x,q.y);q.g=g;bb[0]=Math.min(bb[0],g.lon);bb[1]=Math.min(bb[1],g.lat);bb[2]=Math.max(bb[2],g.lon);bb[3]=Math.max(bb[3],g.lat);});
+  const C=DATA.cas.filter(a=>!(a.bb[2]<bb[0]-.05||a.bb[0]>bb[2]+.05||a.bb[3]<bb[1]-.03||a.bb[1]>bb[3]+.03));
+  lines.flat().forEach(q=>{q.ok=casAt(C,q.g.lon,q.g.lat,q.h)&&(vb<=0||casAt(C,q.g.lon,q.g.lat,Math.max(0,q.h-vb)));});
+  const N=lines[0].length-1,cells=[];for(let a=0;a<lines.length-1;a++)for(let n=0;n<N;n++){const A=lines[a],B=lines[a+1];cells.push({q:[A[n],A[n+1],B[n+1],B[n]],bad:!(A[n].ok&&A[n+1].ok&&B[n].ok&&B[n+1].ok)});}
+  k.mesh=cells;
+}
 function convChecks(o,res){
   const k=res.conv,P=res.P,vb=+project.crit.casVBuf||0,iM=res.N.findIndex(n=>n.role==='MAPt');k.bad=[];
   // airspace entered by the swathe edges
@@ -1259,6 +1280,7 @@ function convChecks(o,res){
       if(h)res.hits.push(h);});
   }
   if(!DATA.cas.length||!$('l-cas').checked)return;
+  convMesh(k,P,vb);
   const all=[['latest-turn path',k.late],['earliest-turn path',k.early]].concat(k.mids.map((m,i)=>['inside the swathe',m]));
   let worst=0,midBad=null;
   all.forEach(([nm,pth],pi)=>{
@@ -1268,7 +1290,7 @@ function convChecks(o,res){
     const bad=pts.map((q,i)=>i%2&&i<pts.length-1?null:!(casAt(C,ll[i].lon,ll[i].lat,q.h)&&(vb<=0||casAt(C,ll[i].lon,ll[i].lat,Math.max(0,q.h-vb)))));
     let i=0;while(i<pts.length){if(bad[i]!==true){i++;continue;}let e=i;for(let m=i+1;m<pts.length;m++){if(bad[m]===false)break;if(bad[m]===true)e=m;}
       const seg=pts.slice(i,e+1),len=Math.max(.05,seg[seg.length-1].s-seg[0].s),hs=seg.map(q=>q.h),m=seg[Math.floor(seg.length/2)],g=ll[i+Math.floor(seg.length/2)];
-      k.bad.push(seg.map(q=>q.p));
+      if(pi<2)k.bad.push(seg.map(q=>q.p));
       if(pi<2){const why=casWhy(C,seg,ll.slice(i,e+1),vb);
         res.F.push({lvl:'err',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach, ${nm}: not contained in CAS for ${fmt(len,1)} NM, from ${fmt(seg[0].s,1)} NM along the path at ${fmt(Math.round(Math.min(...hs)/10)*10)}–${fmt(Math.round(Math.max(...hs)/10)*10)} ft: ${why}.`});
         worst=Math.max(worst,len);}
@@ -1494,18 +1516,18 @@ function dragReadout(c,j){
   ctx.textAlign='left';ctx.textBaseline='middle';rows.forEach((r,i)=>{ctx.font=r.f||MONO;ctx.fillStyle=r.col;ctx.fillText(r.t,X+10,Y+14+i*17);});
 }
 function drawConv(c,colour,stCol,boxes){
-  const k=R.conv,cv=k.p,bad=R.F.some(f=>f.tag==='CAS'&&/^Conventional/.test(f.msg)),col=colour?(bad?c.err:c.ok):c.trk,sm='500 11px ui-monospace, "SF Mono", Consolas, monospace';
+  const k=R.conv,cv=k.p,col=colour?c.ok:c.trk,sm='500 11px ui-monospace, "SF Mono", Consolas, monospace';
   // LON D6 (or other) range used for the second climb
   if(cv.contOn&&k.env.dmeFrom){const fx=convFix(cv.contFix),pts=[];for(let b=0;b<=360;b+=2){const g=destLL(fx.lat,fx.lon,b,+cv.contDist);pts.push(R.P.f(g.lon,g.lat));}ctx.strokeStyle=c.muted;ctx.lineWidth=1;ctx.setLineDash([2,4]);path(pts);ctx.setLineDash([]);}
   // swathe
-  ctx.beginPath();k.poly.forEach((q,i)=>{const s=toS(q);i?ctx.lineTo(s.X,s.Y):ctx.moveTo(s.X,s.Y);});ctx.closePath();
-  ctx.fillStyle=col;ctx.globalAlpha=.13;ctx.fill();ctx.globalAlpha=1;
-  // CAS shortfalls
-  if(k.bad&&k.bad.length){ctx.lineCap='butt';ctx.strokeStyle=c.err;ctx.globalAlpha=.25;ctx.lineWidth=14;k.bad.forEach(seg=>path(seg));ctx.globalAlpha=1;}
+  if(k.mesh&&colour){ // contained cells green, the rest red; one fill per colour so cells join without seams
+    [[false,c.ok,.16],[true,c.err,.34]].forEach(([b,fc,al])=>{ctx.beginPath();k.mesh.forEach(cl=>{if(cl.bad!==b)return;cl.q.forEach((q,i)=>{const s=toS(q);i?ctx.lineTo(s.X,s.Y):ctx.moveTo(s.X,s.Y);});ctx.closePath();});ctx.fillStyle=fc;ctx.globalAlpha=al;ctx.fill('nonzero');ctx.globalAlpha=1;});
+  } else {ctx.beginPath();k.poly.forEach((q,i)=>{const s=toS(q);i?ctx.lineTo(s.X,s.Y):ctx.moveTo(s.X,s.Y);});ctx.closePath();ctx.fillStyle=col;ctx.globalAlpha=.13;ctx.fill();ctx.globalAlpha=1;}
   // earliest path dashed, latest solid
   ctx.lineCap='round';
   ctx.strokeStyle=col;ctx.lineWidth=2;ctx.setLineDash([7,5]);path(k.early.pts.map(q=>q.p));ctx.setLineDash([]);
   ctx.strokeStyle=c.paper;ctx.lineWidth=7;path(k.late.pts.map(q=>q.p));ctx.strokeStyle=col;ctx.lineWidth=3;path(k.late.pts.map(q=>q.p));
+  if(colour&&k.bad&&k.bad.length){ctx.strokeStyle=c.err;ctx.lineWidth=3.6;k.bad.forEach(seg=>path(seg));}
   const lp=k.late.pts,ae=lp.filter(q=>q.seg==='trk');if(ae.length>4){const a=ae[Math.floor(ae.length*.6)].p;arrow(a,+cv.trk,col,8);}
   // markers
   const mark=(p,txt,dy,ring,force)=>{const s=toS(p);ctx.fillStyle=ring?c.paper:col;ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(s.X,s.Y,ring?5:3.5,0,7);ctx.fill();ctx.stroke();label(p,txt,col,9,dy,'left',sm,force?null:boxes);};
@@ -1980,8 +2002,9 @@ var CONV=(function(){
       var pts=[],O={x:0,y:0},ru=u(rt);
       // straight ahead from the THR (or the SOC for the latest case) to the turn point
       var hTP=kind==='latest'?Math.max(p.ta,climbAt(S.alt,tpX-S.pos)):p.ta;
-      var x0=kind==='latest'?Math.min(0,S.pos):tpX, n0=Math.max(1,Math.ceil((tpX-x0)/M/0.05));
-      for(var i=0;i<=n0;i++){var x=x0+(tpX-x0)*i/n0,h=kind==='latest'?(x<S.pos?S.alt:Math.min(Math.max(climbAt(S.alt,x-S.pos),S.alt),Infinity)):p.ta;pts.push({p:add(O,ru,x/M),seg:'str',h0:h});}
+      // paths across the swathe start at the earliest TP and reach the turn altitude at their own TP
+      var x0=kind==='latest'?Math.min(0,S.pos):kind==='mid'?Math.min(earliestX,tpX):tpX, n0=Math.max(1,Math.ceil((tpX-x0)/M/0.05));
+      for(var i=0;i<=n0;i++){var x=x0+(tpX-x0)*i/n0,h=kind==='latest'?(x<S.pos?S.alt:Math.max(climbAt(S.alt,x-S.pos),S.alt)):Math.max(S.alt,p.ta-g*(tpX-x)/FTM);pts.push({p:add(O,ru,x/M),seg:'str',h0:h});}
       var TP=add(O,ru,tpX/M),C=add(TP,u(rt+90*sg),r),psi0=n360(rt-90*sg),nA=Math.max(2,Math.ceil(sweep/3));
       for(var k=1;k<=nA;k++)pts.push({p:add(C,u(psi0+sg*sweep*k/nA),r),seg:'arc'});
       var E=sweep>0?pts[pts.length-1].p:TP,tu=u(trk);
@@ -2018,6 +2041,7 @@ var CONV=(function(){
     }
     var late=path(latestX,'latest'),early=path(earliestX,'earliest');
     var mids=[.2,.4,.6,.8].map(function(f){return path(earliestX+(latestX-earliestX)*f,'mid');}); // paths across the swathe, for containment checks
+    var fam=[0,1,2,3,4,5,6,7,8].map(function(i){return i===0?early:i===8?late:path(earliestX+(latestX-earliestX)*i/8,'mid');}); // earliest to latest, for shading the swathe
     if(p.contOn&&env.dmeFrom&&late.sCont==null)notes.push('The latest-turn path never reaches '+(p.contFix||'DME')+' '+p.contDist+' NM or more after the turn starts, so the climb to '+p.finalAlt+' ft is not drawn on it.');
     if(p.contOn&&env.dmeFrom&&early.sCont==null)notes.push('The earliest-turn path never reaches '+(p.contFix||'DME')+' '+p.contDist+' NM or more after the turn starts.');
     // swathe: latest path from the earliest TP onwards, back along the earliest path
@@ -2027,7 +2051,7 @@ var CONV=(function(){
     // close across the ends perpendicular to the track
     ep.reverse();poly=poly.concat(ep);poly.push(early.TP);
     return {soc:S,socPt:add({x:0,y:0},u(rt),S.pos/M),d48:d48,dTA:dTA,taPt:add({x:0,y:0},u(rt),dTA/M),tasC:tasC,cM:cM,cApp:cApp,mapX:mapX,latestX:latestX,earliestX:earliestX,
-      r:r,Vt:Vt,sweep:sweep,late:late,early:early,mids:mids,poly:poly,notes:notes,dmeX:dmeX};
+      r:r,Vt:Vt,sweep:sweep,late:late,early:early,mids:mids,fam:fam,poly:poly,notes:notes,dmeX:dmeX};
   }
   return {compute:compute,defaults:defaults,soc:soc,tas:tas};
 })();
