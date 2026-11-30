@@ -380,7 +380,7 @@ details p,details li{max-width:74ch;font-size:14px}
         <li><strong>Colours.</strong> With "Colour track by compliance" on, the nominal track is green where no limits are exceeded, amber where a check needs attention and red where a limit is exceeded. Each finding colours the part of the track it applies to: the leg into a waypoint, the leg out of it or the turn itself. The dashed earliest-turn track is coloured by its own findings. Achieved profile altitudes appear under each waypoint's constraint: green when the constraint is met, red when it is not.</li>
         <li><strong>CAS containment.</strong> The nominal track, at its profile altitude, must be inside a CTR, CTA or TMA of Class A–E (or upper FIR/FRA airspace). Stretches that are not are shaded red and listed with the reason: outside the lateral limits, or below the base of the CTA overhead. ATZs and TMZs do not count. Optional vertical and lateral buffers are on the Criteria tab. Flight-level limits are compared directly with altitudes, so allow for QNH near FL boundaries.</li>
         <li><strong>Importing coding tables.</strong> Import reads Excel coding tables and text-based AIP PDFs. Fixes (IF, TF, DF, CF, RF) become waypoints using the table coordinates, or the AIP position when none is given. Remarks set the IAF, IF, FAF and MAPt. A CA after the MAPt becomes the climb-then-turn. The turn after the climb uses the direction on the CA row, or the next row's if the CA row has none; a conflict between the two is listed as a note. A CA with no fix after it, or an FM leg, ends at a placeholder waypoint placed where the climb reaches its altitude (or 5 NM for FM). Holds mark the MAHF and are not drawn. Speed limits in the table cap the segment speed. Anything approximated or skipped is listed under Findings as an Import note.</li>
-        <li><strong>Conventional missed approach.</strong> Choose Conventional on the MAPt's leg to turn at an altitude onto a track. The SOC is OCA less the height loss, placed using the ILS method (−900 m + (OCH − HL) / tan GP). The turn altitude is reached climbing from the SOC at the MACG. c (default 6 s at TAS plus a 30 kt tailwind) is for protection areas, so it is not added to the nominal track unless you switch it on. The earliest turn point is the best case: the aircraft is already at the turn altitude, so it turns at the MAPt, or at the DME fix if set and later ("whichever is later"). Both turn paths and the swathe between them are drawn, with the climb to the next altitude and, when set, a further climb once passing a DME range after the turn begins (plus c on the latest path if c is on). The whole swathe is checked for CAS containment. Waypoints after the MAPt are kept, and the first one sets where the swathe ends.</li>
+        <li><strong>Conventional missed approach.</strong> Choose Conventional on the MAPt's leg to turn at an altitude onto a track. For the nominal track the latest case starts climbing at DA on the glide path ((DA − THR elevation − RDH) / tan GP before the THR), with no height loss. Choosing SOC instead uses the protection area construction: OCA less the height loss, placed using the ILS method (−900 m + (OCH − HL) / tan GP). The turn altitude is reached climbing at the MACG. c (default 6 s at TAS plus a 30 kt tailwind) is for protection areas, so it is not added to the nominal track unless you switch it on. The earliest turn point is the best case: the aircraft is already at the turn altitude, so it turns at the MAPt, or at the DME fix if set and later ("whichever is later"). Both turn paths and the swathe between them are drawn, with the climb to the next altitude and, when set, a further climb once passing a DME range after the turn begins (plus c on the latest path if c is on). The whole swathe is checked for CAS containment: green is contained with the full vertical buffer, amber is inside CAS but less than the buffer above its base, red is outside CAS. Waypoints after the MAPt are kept, and the first one sets where the swathe ends.</li>
         <li><strong>Legs.</strong> TF legs with fly-by or fly-over waypoints, and RF legs. A fly-over turn is followed by a direct-to the next waypoint. An RF leg is the arc tangent to the incoming track that passes through the next waypoint; its radius is checked against the bank limit at the segment speed.</li>
         <li><strong>Turns.</strong> TAS comes from the segment IAS at the higher of the altitudes at the start and end of the turn, with the option's ISA deviation. Rate of turn is capped at 3°/s. Speed and bank for a turn come from the segment that follows the waypoint.</li>
         <li><strong>Approach profile.</strong> Constrained altitudes before the MAPt are planned altitudes and are interpolated along track. The final gradient runs from the FAF to the threshold crossing height. The missed approach climbs from the MAPt at the missed approach gradient, and at-or-above constraints are checked against it.</li>
@@ -1227,7 +1227,7 @@ function convBuild(o,res,w,next,P){
   res.conv=CONV.compute(cv,env);res.conv.p=cv;res.conv.env=env;res.conv.next=next;
   const iM=res.N.findIndex(n=>n.role==='MAPt'),k=res.conv;
   const F=(lvl,msg)=>res.F.push({lvl,j:iM,sc:'node',tag:'Conv MA',msg});
-  F('info',`SOC ${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} the THR at ${fmt(k.soc.alt)} ft. ${fmt(cv.ta)} ft is reached ${fmt(k.dTA)} m (${fmt(k.dTA/1852,2)} NM) past the THR at ${fmt(env.macg,1)}%.`);
+  F('info',`${k.mode==='DA'?`Latest case climbs from DA ${fmt(k.da)} ft on the glide path, ${fmt(Math.abs(k.daX))} m ${k.daX<0?'before':'past'} the THR (RDH ${fmt(k.rdh)} ft, no height loss)`:`Latest case climbs from the SOC (protection area method): ${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} the THR at ${fmt(k.soc.alt)} ft`}. ${fmt(cv.ta)} ft is reached ${fmt(k.dTA)} m (${fmt(k.dTA/1852,2)} NM) past the THR at ${fmt(env.macg,1)}%.`);
   F('info',`Latest TP ${fmt(k.latestX)} m (${fmt(k.latestX/1852,2)} NM) past the THR, ${cv.cOn?`including c of ${fmt(k.cM)} m (${cv.cSec} s at ${fmt(k.tasC)} kt, ${cv.tail} kt tailwind)`:`without c (nominal track; c would add ${fmt(k.cM)} m)`}. Earliest TP (best case, aircraft already at ${fmt(cv.ta)} ft) ${cv.dmeOn&&k.dmeX!=null&&k.dmeX>=(k.mapX??-1e9)?`at ${esc(cv.dmeName||'the DME')} D${fmt(+cv.dmeDist||0,1)}`:'at the MAPt'}, ${fmt(k.earliestX/1852,2)} NM ${k.earliestX<0?'before':'past'} the THR.`);
   F('info',`Turn ${cv.dir==='L'?'left':'right'} ${fmt(k.sweep,0)}° onto ${String(Math.round(+cv.trk)%360).padStart(3,'0')}°T, radius ${fmt(k.r,2)} NM at ${fmt(k.Vt)} kt TAS (${env.ias} kt IAS, ${env.bank}° bank). The swathe between the turn paths is ${fmt((k.latestX-k.earliestX)/1852,2)} NM long before the turn.`);
   if(cv.contOn&&!cv.contFix)F('warn',`Enter the DME for the climb to ${fmt(cv.finalAlt)} ft (for example LON). Until then the climb is not drawn.`);
@@ -1268,19 +1268,23 @@ function convMesh(k,P,vb){
   const lines=prep.map(p=>byFrac(p.pre,M).concat(s1>s0?Array.from({length:T+1},(_,i)=>atSt(p.trk,s0+(s1-s0)*i/T)):[]));
   const bb=[180,90,-180,-90];lines.flat().forEach(q=>{const g=P.inv(q.x,q.y);q.g=g;bb[0]=Math.min(bb[0],g.lon);bb[1]=Math.min(bb[1],g.lat);bb[2]=Math.max(bb[2],g.lon);bb[3]=Math.max(bb[3],g.lat);});
   const C=DATA.cas.filter(a=>!(a.bb[2]<bb[0]-.05||a.bb[0]>bb[2]+.05||a.bb[3]<bb[1]-.03||a.bb[1]>bb[3]+.03));
-  const okAt=q=>{const g=q.g||(q.g=P.inv(q.x,q.y)),h=hOf(q);return casAt(C,g.lon,g.lat,h)&&(vb<=0||casAt(C,g.lon,g.lat,Math.max(0,h-vb)));};
-  lines.flat().forEach(q=>{q.ok=okAt(q);});
-  // where an edge changes from contained to not, find the change point by halving (always from the contained end, so neighbours agree)
-  const cross=(p,q)=>{let a=p.ok?p:q,b=p.ok?q:p;for(let i=0;i<6;i++){const m=lerp(a,b,.5);if(okAt(m))a=m;else b=m;}const r=lerp(a,b,.5);return {x:r.x,y:r.y};};
+  // two tests: inside CAS at the altitude (else red), and also at the altitude less the buffer (else amber)
+  const inC=q=>{if(q._c!=null)return q._c;const g=q.g||(q.g=P.inv(q.x,q.y));return q._c=casAt(C,g.lon,g.lat,hOf(q));};
+  const full=q=>{if(q._f!=null)return q._f;const g=q.g||(q.g=P.inv(q.x,q.y));return q._f=inC(q)&&(vb<=0||casAt(C,g.lon,g.lat,Math.max(0,hOf(q)-vb)));};
+  // where an edge changes state, find the change point by halving (always from the passing end, so neighbouring cells agree)
+  const cross=(p,q,t)=>{let a=t(p)?p:q,b=a===p?q:p;for(let i=0;i<6;i++){const m=lerp(a,b,.5);if(t(m))a=m;else b=m;}return lerp(a,b,.5);};
+  const split=(poly,t)=>{const ins=[],out=[];for(let i=0;i<poly.length;i++){const v=poly[i],w=poly[(i+1)%poly.length];(t(v)?ins:out).push(v);if(t(v)!==t(w)){const x=cross(v,w,t);ins.push(x);out.push(x);}}return {ins:ins.length>2?ins:null,out:out.length>2?out:null};};
   const N=lines[0].length-1,cells=[];
   for(let a=0;a<lines.length-1;a++)for(let n=0;n<N;n++){const A=lines[a],B=lines[a+1],c=[A[n],A[n+1],B[n+1],B[n]];
-    if(c.every(v=>v.ok)){cells.push({g:c,r:null});continue;}if(c.every(v=>!v.ok)){cells.push({g:null,r:c});continue;}
-    const g=[],r=[];for(let i=0;i<4;i++){const v=c[i],w=c[(i+1)%4];(v.ok?g:r).push(v);if(v.ok!==w.ok){const x=cross(v,w);g.push(x);r.push(x);}}
-    cells.push({g,r});}
+    if(c.every(full)){cells.push({g:c});continue;}
+    if(!c.some(inC)){cells.push({r:c});continue;}
+    if(c.every(inC)&&!c.some(full)){cells.push({a:c});continue;}
+    const s1=split(c,inC),s2=s1.ins?split(s1.ins,full):{ins:null,out:null};
+    cells.push({g:s2.ins,a:s2.out,r:s1.out});}
   k.mesh=cells;
 }
 function convChecks(o,res){
-  const k=res.conv,P=res.P,vb=+project.crit.casVBuf||0,iM=res.N.findIndex(n=>n.role==='MAPt');k.bad=[];
+  const k=res.conv,P=res.P,vb=+project.crit.casVBuf||0,iM=res.N.findIndex(n=>n.role==='MAPt');k.bad=[];k.amb=[];
   // airspace entered by the swathe edges
   const smpE=[k.late,k.early].flatMap(pth=>pth.pts.filter((q,i)=>q.h!=null&&i%2===0).map(q=>{const g=P.inv(q.p.x,q.p.y);return {lon:g.lon,lat:g.lat,h:q.h,s:q.s};}));
   if(DATA.air.length&&smpE.length){
@@ -1294,22 +1298,24 @@ function convChecks(o,res){
   if(!DATA.cas.length||!$('l-cas').checked)return;
   convMesh(k,P,vb);
   const all=[['latest-turn path',k.late],['earliest-turn path',k.early]].concat(k.mids.map((m,i)=>['inside the swathe',m]));
-  let worst=0,midBad=null;
+  let worst=0,midRed=false,midAmb=false;
   all.forEach(([nm,pth],pi)=>{
     const pts=pth.pts.filter(q=>q.h!=null),ll=pts.map(q=>P.inv(q.p.x,q.p.y));if(!pts.length)return;
     const bb=[180,90,-180,-90];ll.forEach(g=>{bb[0]=Math.min(bb[0],g.lon);bb[1]=Math.min(bb[1],g.lat);bb[2]=Math.max(bb[2],g.lon);bb[3]=Math.max(bb[3],g.lat);});
     const C=DATA.cas.filter(a=>!(a.bb[2]<bb[0]-.05||a.bb[0]>bb[2]+.05||a.bb[3]<bb[1]-.03||a.bb[1]>bb[3]+.03));
-    const bad=pts.map((q,i)=>i%2&&i<pts.length-1?null:!(casAt(C,ll[i].lon,ll[i].lat,q.h)&&(vb<=0||casAt(C,ll[i].lon,ll[i].lat,Math.max(0,q.h-vb)))));
-    let i=0;while(i<pts.length){if(bad[i]!==true){i++;continue;}let e=i;for(let m=i+1;m<pts.length;m++){if(bad[m]===false)break;if(bad[m]===true)e=m;}
-      const seg=pts.slice(i,e+1),len=Math.max(.05,seg[seg.length-1].s-seg[0].s),hs=seg.map(q=>q.h),m=seg[Math.floor(seg.length/2)],g=ll[i+Math.floor(seg.length/2)];
-      if(pi<2)k.bad.push(seg.map(q=>q.p));
-      if(pi<2){const why=casWhy(C,seg,ll.slice(i,e+1),vb);
-        res.F.push({lvl:'err',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach, ${nm}: not contained in CAS for ${fmt(len,1)} NM, from ${fmt(seg[0].s,1)} NM along the path at ${fmt(Math.round(Math.min(...hs)/10)*10)}–${fmt(Math.round(Math.max(...hs)/10)*10)} ft: ${why}.`});
-        worst=Math.max(worst,len);}
-      else if(!midBad)midBad=len;
+    // 0 contained with the buffer, 1 inside CAS but within the buffer (amber), 2 outside CAS (red); every other point is skipped for speed
+    const st=pts.map((q,i)=>i%2&&i<pts.length-1?null:!casAt(C,ll[i].lon,ll[i].lat,q.h)?2:(vb>0&&!casAt(C,ll[i].lon,ll[i].lat,Math.max(0,q.h-vb)))?1:0);
+    let i=0;while(i<pts.length){const sv=st[i];if(!sv){i++;continue;}let e=i;for(let m=i+1;m<pts.length;m++){if(st[m]===null)continue;if(st[m]!==sv)break;e=m;}
+      const seg=pts.slice(i,e+1),len=Math.max(.05,seg[seg.length-1].s-seg[0].s),hs=seg.map(q=>q.h);
+      if(pi<2){(sv===2?k.bad:k.amb).push(seg.map(q=>q.p));
+        const why=casWhy(C,seg,ll.slice(i,e+1),vb),rng=`${fmt(len,1)} NM, from ${fmt(seg[0].s,1)} NM along the path at ${fmt(Math.round(Math.min(...hs)/10)*10)}–${fmt(Math.round(Math.max(...hs)/10)*10)} ft`;
+        if(sv===2){res.F.push({lvl:'err',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach, ${nm}: not contained in CAS for ${rng}: ${why}.`});worst=Math.max(worst,len);}
+        else res.F.push({lvl:'warn',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach, ${nm}: inside CAS but ${why} for ${rng}.`});}
+      else if(sv===2)midRed=true;else midAmb=true;
       i=e+1;}
   });
-  if(midBad)res.F.push({lvl:'err',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach: part of the swathe between the earliest and latest turn paths is not contained in CAS.`});
+  if(midRed)res.F.push({lvl:'err',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach: part of the swathe between the earliest and latest turn paths is not contained in CAS (shaded red).`});
+  else if(midAmb)res.F.push({lvl:'warn',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach: part of the swathe between the earliest and latest turn paths is inside CAS but less than ${fmt(vb)} ft above its base (shaded amber).`});
   res.casNM+=worst;
 }
 function computeOpt(o){
@@ -1532,18 +1538,19 @@ function drawConv(c,colour,stCol,boxes){
   // LON D6 (or other) range used for the second climb
   if(cv.contOn&&k.env.dmeFrom){const fx=convFix(cv.contFix),pts=[];for(let b=0;b<=360;b+=2){const g=destLL(fx.lat,fx.lon,b,+cv.contDist);pts.push(R.P.f(g.lon,g.lat));}ctx.strokeStyle=c.muted;ctx.lineWidth=1;ctx.setLineDash([2,4]);path(pts);ctx.setLineDash([]);}
   // swathe
-  if(k.mesh&&colour){ // contained cells green, the rest red; one fill per colour so cells join without seams
-    [['g',c.ok,.16],['r',c.err,.34]].forEach(([key,fc,al])=>{ctx.beginPath();k.mesh.forEach(cl=>{const pg=cl[key];if(!pg)return;pg.forEach((q,i)=>{const s=toS(q);i?ctx.lineTo(s.X,s.Y):ctx.moveTo(s.X,s.Y);});ctx.closePath();});ctx.fillStyle=fc;ctx.globalAlpha=al;ctx.fill('nonzero');ctx.globalAlpha=1;});
+  if(k.mesh&&colour){ // green contained, amber within the buffer, red outside CAS; one fill per colour so cells join without seams
+    [['g',c.ok,.16],['a',c.warn,.32],['r',c.err,.34]].forEach(([key,fc,al])=>{ctx.beginPath();k.mesh.forEach(cl=>{const pg=cl[key];if(!pg)return;pg.forEach((q,i)=>{const s=toS(q);i?ctx.lineTo(s.X,s.Y):ctx.moveTo(s.X,s.Y);});ctx.closePath();});ctx.fillStyle=fc;ctx.globalAlpha=al;ctx.fill('nonzero');ctx.globalAlpha=1;});
   } else {ctx.beginPath();k.poly.forEach((q,i)=>{const s=toS(q);i?ctx.lineTo(s.X,s.Y):ctx.moveTo(s.X,s.Y);});ctx.closePath();ctx.fillStyle=col;ctx.globalAlpha=.13;ctx.fill();ctx.globalAlpha=1;}
   // earliest path dashed, latest solid
   ctx.lineCap='round';
   ctx.strokeStyle=col;ctx.lineWidth=2;ctx.setLineDash([7,5]);path(k.early.pts.map(q=>q.p));ctx.setLineDash([]);
   ctx.strokeStyle=c.paper;ctx.lineWidth=7;path(k.late.pts.map(q=>q.p));ctx.strokeStyle=col;ctx.lineWidth=3;path(k.late.pts.map(q=>q.p));
+  if(colour&&k.amb&&k.amb.length){ctx.strokeStyle=c.warn;ctx.lineWidth=3.6;k.amb.forEach(seg=>path(seg));}
   if(colour&&k.bad&&k.bad.length){ctx.strokeStyle=c.err;ctx.lineWidth=3.6;k.bad.forEach(seg=>path(seg));}
   const lp=k.late.pts,ae=lp.filter(q=>q.seg==='trk');if(ae.length>4){const a=ae[Math.floor(ae.length*.6)].p;arrow(a,+cv.trk,col,8);}
   // markers
   const mark=(p,txt,dy,ring,force)=>{const s=toS(p);ctx.fillStyle=ring?c.paper:col;ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(s.X,s.Y,ring?5:3.5,0,7);ctx.fill();ctx.stroke();label(p,txt,col,9,dy,'left',sm,force?null:boxes);};
-  mark(k.socPt,`SOC ${fmt(k.soc.alt)} ft`,14,false,true);
+  if(k.mode==='DA')mark(k.daPt,`DA ${fmt(k.da)} ft · climb starts`,14,false,true);else mark(k.socPt,`SOC ${fmt(k.soc.alt)} ft`,14,false,true);
   if(k.dTA+1<k.latestX)mark(k.taPt,`${fmt(cv.ta)} ft · ${fmt(k.dTA/1852,2)} NM`,-12,false,true);
   mark(k.late.TP,`Latest TP ${fmt(k.latestX/1852,2)} NM${cv.cOn?` (c ${fmt(k.cM)} m)`:k.latestX-k.dTA<1?` · ${fmt(cv.ta)} ft`:''}`,14,true,true);
   mark(k.early.TP,`Earliest TP · already at ${fmt(cv.ta)} ft${cv.dmeOn&&k.dmeX!=null&&k.dmeX>=(k.mapX??-1e9)?' · '+(cv.dmeName?esc(cv.dmeName)+' ':'')+'D'+fmt(+cv.dmeDist||0,1):' · MAPt'}`,28,true,true);
@@ -1735,8 +1742,9 @@ function convFields(cv,o){
   const num=(k,l,u,st)=>`<label class="f"><span class="lab">${l} <span class="u">${u}</span></span><input type="number" step="${st}" data-cv="${k}" value="${cv[k]===''||cv[k]==null?'':cv[k]}"></label>`;
   const k=R&&R.conv;
   return `<div class="full convbox">
-    <p class="hint">Straight ahead, turn at an altitude (and not before a DME fix if set), then onto a track. SOC and turn points follow the ILS turn-at-altitude method.</p>
-    <div class="cvgrid">${num('oca','OCA','ft',1)}${num('hl','Height loss','m',1)}${num('gp','Glide path','°',0.1)}${num('ta','Turn altitude','ft',10)}</div>
+    <p class="hint">Straight ahead, turn at an altitude (and not before a DME fix if set), then onto a track. For the nominal track the latest case climbs from DA on the glide path; choose SOC to reproduce the protection area construction.</p>
+    <label class="f"><span class="lab">Latest turn: climb starts at</span><select data-cv="startMode"><option value="DA" ${cv.startMode!=='SOC'?'selected':''}>DA on the glide path (nominal)</option><option value="SOC" ${cv.startMode==='SOC'?'selected':''}>SOC (protection area method)</option></select></label>
+    <div class="cvgrid">${num('oca','OCA','ft',1)}${cv.startMode==='SOC'?num('hl','Height loss','m',1):`<label class="f"><span class="lab">DA <span class="u">ft</span></span><input type="number" step="1" data-cv="da" value="${cv.da===''||cv.da==null?'':cv.da}" placeholder="= OCA"></label>`}${num('gp','Glide path','°',0.1)}${cv.startMode==='SOC'?'':num('rdh','RDH','ft',1)}${num('ta','Turn altitude','ft',10)}</div>
     <label class="lay"><input type="checkbox" data-cv="dmeOn" ${cv.dmeOn?'checked':''}><span>Not before a DME fix (whichever is later)</span></label>
     ${cv.dmeOn?`<div class="cvgrid"><label class="f"><span class="lab">Not before DME</span><input type="text" class="up" data-cv="dmeName" value="${esc(cv.dmeName||'')}" placeholder="e.g. I-BB"></label>${num('dmeDist','Range past THR','NM',0.1)}</div><p class="hint">0 = DME zero at the threshold.</p>`:''}
     <label class="lay"><input type="checkbox" data-cv="cOn" ${cv.cOn?'checked':''}><span>Add c to the latest turn point (protection areas; not part of the nominal track)</span></label>
@@ -1747,7 +1755,7 @@ function convFields(cv,o){
     <label class="lay"><input type="checkbox" data-cv="contOn" ${cv.contOn?'checked':''}><span>When passing a DME range, climb further</span></label>
     ${cv.contOn?`<div class="cvgrid"><label class="f"><span class="lab">Passing DME</span><input type="text" class="up" data-cv="contFix" list="ptlist" value="${esc(cv.contFix||'')}" placeholder="e.g. LON"></label>${num('contDist','Range','NM',0.5)}${num('finalAlt','Then climb to','ft',100)}</div>
       <p class="hint${cv.contFix&&convFix(cv.contFix)?'':' err'}">${!cv.contFix?'Enter the DME identifier, for example LON.':convFix(cv.contFix)?`${esc(cv.contFix)} found. Climb starts once at or beyond ${fmt(+cv.contDist||0,1)} NM after the turn begins.${cv.cOn?' c is added on the latest path.':''}`:`${esc(cv.contFix)} not found in the AIP data. Check the identifier, or enter coordinates.`}</p>`:''}
-    ${k?`<dl class="kv"><dt>SOC</dt><dd>${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} THR · ${fmt(k.soc.alt)} ft</dd>
+    ${k?`<dl class="kv">${k.mode==='DA'?`<dt>Climb starts (DA)</dt><dd>${fmt(Math.abs(k.daX))} m ${k.daX<0?'before':'past'} THR · ${fmt(k.da)} ft</dd>`:`<dt>SOC</dt><dd>${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} THR · ${fmt(k.soc.alt)} ft</dd>`}
       <dt>${fmt(cv.ta)} ft reached</dt><dd>${fmt(k.dTA)} m · ${fmt(k.dTA/1852,2)} NM</dd>
       <dt>c${cv.cOn?'':' (not applied)'}</dt><dd>${fmt(k.cM)} m at ${fmt(k.tasC)} kt</dd>
       <dt>Latest TP</dt><dd>${fmt(k.latestX)} m · ${fmt(k.latestX/1852,2)} NM</dd>
@@ -1998,7 +2006,11 @@ var CONV=(function(){
   /* env: {rt, elev, isa, ias, bank, macg(%), dmeFrom(x,y)->NM|null, next:{x,y}|null} */
   function compute(p,env){
     var g=(env.macg||2.5)/100, rt=env.rt, S=soc(p,env.elev), notes=[];
-    var d48=Math.max(0,(p.ta-S.alt)*FTM/g), dTA=d48-S.oas; // metres past THR where TA is reached (workbook row 49)
+    // where the latest-case climb starts: DA on the glide path (nominal), or the SOC (protection area method, workbook row 49)
+    var mode=p.startMode==='SOC'?'SOC':'DA', da=(p.da!==''&&p.da!=null&&isFinite(+p.da))?+p.da:+p.oca, rdh=(p.rdh!==''&&p.rdh!=null&&isFinite(+p.rdh))?+p.rdh:50;
+    var daX=-((da-env.elev-rdh)*FTM)/Math.tan(p.gp*D2R); // metres past THR (negative: before it)
+    var xs=mode==='DA'?daX:S.pos, hs=mode==='DA'?da:S.alt;
+    var d48=Math.max(0,(p.ta-hs)*FTM/g), dTA=xs+d48; // metres past THR where TA is reached
     var tasC=tas(env.ias,p.ta,env.isa)+(+p.tail||0), cM=tasC/3600*(+p.cSec||0)*M;
     var dmeX=p.dmeOn?(+p.dmeDist||0)*M:null;
     var cApp=p.cOn?cM:0; // c is for protection areas only; the nominal track leaves it out unless asked
@@ -2013,10 +2025,10 @@ var CONV=(function(){
     function path(tpX,kind){
       var pts=[],O={x:0,y:0},ru=u(rt);
       // straight ahead from the THR (or the SOC for the latest case) to the turn point
-      var hTP=kind==='latest'?Math.max(p.ta,climbAt(S.alt,tpX-S.pos)):p.ta;
+      var hTP=kind==='latest'?Math.max(p.ta,climbAt(hs,tpX-xs)):p.ta;
       // paths across the swathe start at the earliest TP and reach the turn altitude at their own TP
-      var x0=kind==='latest'?Math.min(0,S.pos):kind==='mid'?Math.min(earliestX,tpX):tpX, n0=Math.max(1,Math.ceil((tpX-x0)/M/0.05));
-      for(var i=0;i<=n0;i++){var x=x0+(tpX-x0)*i/n0,h=kind==='latest'?(x<S.pos?S.alt:Math.max(climbAt(S.alt,x-S.pos),S.alt)):Math.max(S.alt,p.ta-g*(tpX-x)/FTM);pts.push({p:add(O,ru,x/M),seg:'str',h0:h});}
+      var x0=kind==='latest'?Math.min(0,xs):kind==='mid'?Math.min(earliestX,tpX):tpX, n0=Math.max(1,Math.ceil((tpX-x0)/M/0.05));
+      for(var i=0;i<=n0;i++){var x=x0+(tpX-x0)*i/n0,h=kind==='latest'?(x<xs?hs:Math.max(climbAt(hs,x-xs),hs)):Math.max(hs,p.ta-g*(tpX-x)/FTM);pts.push({p:add(O,ru,x/M),seg:'str',h0:h});}
       var TP=add(O,ru,tpX/M),C=add(TP,u(rt+90*sg),r),psi0=n360(rt-90*sg),nA=Math.max(2,Math.ceil(sweep/3));
       for(var k=1;k<=nA;k++)pts.push({p:add(C,u(psi0+sg*sweep*k/nA),r),seg:'arc'});
       var E=sweep>0?pts[pts.length-1].p:TP,tu=u(trk);
@@ -2066,7 +2078,7 @@ var CONV=(function(){
     var endE=ep.length?ep[ep.length-1]:early.TP,lastL=poly[poly.length-1];
     // close across the ends perpendicular to the track
     ep.reverse();poly=poly.concat(ep);poly.push(early.TP);
-    return {soc:S,socPt:add({x:0,y:0},u(rt),S.pos/M),d48:d48,dTA:dTA,taPt:add({x:0,y:0},u(rt),dTA/M),tasC:tasC,cM:cM,cApp:cApp,mapX:mapX,latestX:latestX,earliestX:earliestX,
+    return {mode:mode,da:da,rdh:rdh,daX:daX,daPt:add({x:0,y:0},u(rt),daX/M),soc:S,socPt:add({x:0,y:0},u(rt),S.pos/M),d48:d48,dTA:dTA,taPt:add({x:0,y:0},u(rt),dTA/M),tasC:tasC,cM:cM,cApp:cApp,mapX:mapX,latestX:latestX,earliestX:earliestX,
       r:r,Vt:Vt,sweep:sweep,late:late,early:early,mids:mids,fam:fam,poly:poly,notes:notes,dmeX:dmeX};
   }
   return {compute:compute,defaults:defaults,soc:soc,tas:tas};
