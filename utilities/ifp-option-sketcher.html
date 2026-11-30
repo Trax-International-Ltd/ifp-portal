@@ -1234,6 +1234,17 @@ function convBuild(o,res,w,next,P){
   k.notes.forEach(n=>F('warn',n));
   if(k.latestX>k.dTA+k.cM+1)F('info',`The DME condition is later than the turn altitude, so the latest turn is at the DME fix.`);
 }
+// Why a stretch is not contained, judged at its lowest point: inside CAS but within the buffer of the column base, or below CAS.
+function casWhy(C,seg,lls,vb){
+  let mi=0;seg.forEach((q,i)=>{if(q.h<seg[mi].h)mi=i;});const h=seg[mi].h,g=lls[mi];
+  const lat=C.filter(a=>inAirLL(a,g.lon,g.lat));
+  if(!lat.length)return 'outside the lateral limits of controlled airspace';
+  const inside=lat.filter(a=>h>=a.lof-0.5&&h<=a.hif+0.5).sort((x,y)=>x.lof-y.lof);
+  if(inside.length){let base=inside[0];for(let n=0;n<12;n++){const below=lat.filter(a=>a!==base&&a.lof<base.lof-0.5&&a.hif>=base.lof-0.5).sort((x,y)=>x.lof-y.lof)[0];if(!below)break;base=below;}
+    return `less than ${fmt(vb)} ft above the base of ${base.short} (${base.lo}, Class ${base.c})`;}
+  const above=lat.filter(a=>a.lof>h-0.5).sort((x,y)=>x.lof-y.lof)[0];
+  return above?`below the base of ${above.short} (${above.lo}, Class ${above.c})`:'above the top of controlled airspace';
+}
 function convChecks(o,res){
   const k=res.conv,P=res.P,vb=+project.crit.casVBuf||0,iM=res.N.findIndex(n=>n.role==='MAPt');k.bad=[];
   // airspace entered by the swathe edges
@@ -1257,8 +1268,7 @@ function convChecks(o,res){
     let i=0;while(i<pts.length){if(bad[i]!==true){i++;continue;}let e=i;for(let m=i+1;m<pts.length;m++){if(bad[m]===false)break;if(bad[m]===true)e=m;}
       const seg=pts.slice(i,e+1),len=Math.max(.05,seg[seg.length-1].s-seg[0].s),hs=seg.map(q=>q.h),m=seg[Math.floor(seg.length/2)],g=ll[i+Math.floor(seg.length/2)];
       k.bad.push(seg.map(q=>q.p));
-      if(pi<2){const lat=C.filter(a=>inAirLL(a,g.lon,g.lat)),above=lat.filter(a=>a.lof>m.h-0.5).sort((x,y)=>x.lof-y.lof)[0];
-        const why=!lat.length?'outside the lateral limits of controlled airspace':above?`below${vb>0?', or less than '+fmt(vb)+' ft above,':''} the base of ${above.short} (${above.lo}, Class ${above.c})`:vb>0?`less than ${fmt(vb)} ft above the base of CAS`:'outside controlled airspace';
+      if(pi<2){const why=casWhy(C,seg,ll.slice(i,e+1),vb);
         res.F.push({lvl:'err',j:iM,sc:'node',tag:'CAS',msg:`Conventional missed approach, ${nm}: not contained in CAS for ${fmt(len,1)} NM, from ${fmt(seg[0].s,1)} NM along the path at ${fmt(Math.round(Math.min(...hs)/10)*10)}–${fmt(Math.round(Math.max(...hs)/10)*10)} ft: ${why}.`});
         worst=Math.max(worst,len);}
       else if(!midBad)midBad=len;
