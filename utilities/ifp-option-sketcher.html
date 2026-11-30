@@ -1229,7 +1229,8 @@ function convBuild(o,res,w,next,P){
   F('info',`SOC ${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} the THR at ${fmt(k.soc.alt)} ft. ${fmt(cv.ta)} ft is reached ${fmt(k.dTA)} m (${fmt(k.dTA/1852,2)} NM) past the THR at ${fmt(env.macg,1)}%.`);
   F('info',`Latest TP ${fmt(k.latestX)} m (${fmt(k.latestX/1852,2)} NM) past the THR, including c of ${fmt(k.cM)} m (${cv.cSec} s at ${fmt(k.tasC)} kt, ${cv.tail} kt tailwind). Earliest TP ${cv.dmeOn?`${esc(cv.dmeName||'DME')} D${fmt(+cv.dmeDist||0,1)}`:'at the SOC'}, ${fmt(k.earliestX/1852,2)} NM past the THR.`);
   F('info',`Turn ${cv.dir==='L'?'left':'right'} ${fmt(k.sweep,0)}° onto ${String(Math.round(+cv.trk)%360).padStart(3,'0')}°T, radius ${fmt(k.r,2)} NM at ${fmt(k.Vt)} kt TAS (${env.ias} kt IAS, ${env.bank}° bank). The swathe between the turn paths is ${fmt((k.latestX-k.earliestX)/1852,2)} NM long before the turn.`);
-  if(cv.contOn&&cv.contFix&&!env.dmeFrom)F('warn',`${esc(cv.contFix)} was not found, so the climb from ${fmt(cv.initAlt)} ft to ${fmt(cv.finalAlt)} ft is not drawn.`);
+  if(cv.contOn&&!cv.contFix)F('warn',`Enter the DME for the climb to ${fmt(cv.finalAlt)} ft (for example LON). Until then the climb is not drawn.`);
+  if(cv.contOn&&cv.contFix&&!env.dmeFrom)F('warn',`${esc(cv.contFix)} was not found in the AIP data, so the climb from ${fmt(cv.initAlt)} ft to ${fmt(cv.finalAlt)} ft is not drawn. Check the identifier, or enter coordinates.`);
   k.notes.forEach(n=>F('warn',n));
   if(k.latestX>k.dTA+k.cM+1)F('info',`The DME condition is later than the turn altitude, so the latest turn is at the DME fix.`);
 }
@@ -1675,7 +1676,7 @@ function renderWP(){
   $('w-role').onchange=ch(e=>{const v=e.target.value;if(v&&v!=='MA')o.wps.forEach(x=>{if(x!==w&&x.role===v)x.role='';});w.role=v;if(v==='MAPt')w.fo=true;},true);
   $('w-pos').onchange=ch(e=>{const g=parseLL(e.target.value);if(g){w.lat=g.lat;w.lon=g.lon;}else toast('Position not recognised. Use DDMMSSN DDDMMSSW or decimal lat,lon.');},true);
   pane.querySelectorAll('input[name=w-fo]').forEach(r=>r.onchange=ch(e=>{w.fo=e.target.value==='1';},true));
-  pane.querySelectorAll('[data-cv]').forEach(inp=>inp.onchange=ch(e=>{const t=e.target,k=t.dataset.cv;w.conv[k]=t.type==='checkbox'?t.checked:t.type==='number'?(t.value===''?'':+t.value):t.value.trim();if(k==='contFix')w.conv[k]=w.conv[k].toUpperCase();},true));
+  pane.querySelectorAll('[data-cv]').forEach(inp=>inp.onchange=ch(e=>{const t=e.target,k=t.dataset.cv;w.conv[k]=t.type==='checkbox'?t.checked:t.type==='number'?(t.value===''?'':+t.value):t.value.trim();if(k==='contFix')w.conv[k]=w.conv[k].toUpperCase();if(k==='dir')w.conv.dirSet=true;if(k==='trk'&&!w.conv.dirSet&&w.conv.trk!==''){w.conv.dir=n180(+w.conv.trk-o.ref.trk)<0?'L':'R';}},true));
   pane.querySelectorAll('input[name=w-leg]').forEach(r=>r.onchange=ch(e=>{w.leg=e.target.value;if(w.leg==='CONV'){w.fo=true;if(!w.conv){const P=mkProj(o.ref.lat,o.ref.lon),nx=o.wps[i+1],a=P.f(w.lon,w.lat),g=nx?brg(a,P.f(nx.lon,nx.lat)):o.ref.trk+90;w.conv=CONV.defaults(o,o.ref.elev||0,o.cat,g);w.conv.dir=n180(g-o.ref.trk)<0?'L':'R';if(w.caAlt)w.conv.ta=w.caAlt;}}if(w.leg==='CA'&&w.caAlt==null){const h=R.alt[j]!=null?R.alt[j]:0;w.caAlt=Math.round((h+800)/100)*100;}},true));
   if($('w-ca'))$('w-ca').onchange=ch(e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v))w.caAlt=v;},true);
   if($('w-cacrs'))$('w-cacrs').onchange=ch(e=>{const v=e.target.value.trim();w.caCrs=v===''?'':n360(parseFloat(v)||0);},true);
@@ -1692,12 +1693,13 @@ function convFields(cv,o){
     <p class="hint">Straight ahead, turn at an altitude (and not before a DME fix if set), then onto a track. SOC and turn points follow the ILS turn-at-altitude method.</p>
     <div class="cvgrid">${num('oca','OCA','ft',1)}${num('hl','Height loss','m',1)}${num('gp','Glide path','°',0.1)}${num('ta','Turn altitude','ft',10)}</div>
     <label class="lay"><input type="checkbox" data-cv="dmeOn" ${cv.dmeOn?'checked':''}><span>Not before a DME fix (whichever is later)</span></label>
-    ${cv.dmeOn?`<div class="cvgrid"><label class="f"><span class="lab">DME</span><input type="text" class="up" data-cv="dmeName" value="${esc(cv.dmeName||'')}" placeholder="I-BB"></label>${num('dmeDist','Range past THR','NM',0.1)}</div><p class="hint">0 = DME zero at the threshold.</p>`:''}
+    ${cv.dmeOn?`<div class="cvgrid"><label class="f"><span class="lab">Not before DME</span><input type="text" class="up" data-cv="dmeName" value="${esc(cv.dmeName||'')}" placeholder="e.g. I-BB"></label>${num('dmeDist','Range past THR','NM',0.1)}</div><p class="hint">0 = DME zero at the threshold.</p>`:''}
     <div class="cvgrid">${num('cSec','c','s',1)}${num('tail','Tailwind for c','kt',5)}
-      <label class="f"><span class="lab">Turn</span><select data-cv="dir"><option value="R" ${cv.dir!=='L'?'selected':''}>Right</option><option value="L" ${cv.dir==='L'?'selected':''}>Left</option></select></label>${num('trk','Onto track','°T',1)}</div>
+      <label class="f"><span class="lab">Turn ${k?`<span class="u">${fmt(k.sweep,0)}°</span>`:''}</span><select data-cv="dir"><option value="R" ${cv.dir!=='L'?'selected':''}>Right</option><option value="L" ${cv.dir==='L'?'selected':''}>Left</option></select></label>${num('trk','Onto track','°T',1)}</div>
     <div class="cvgrid">${num('initAlt','Climb to','ft',100)}</div>
     <label class="lay"><input type="checkbox" data-cv="contOn" ${cv.contOn?'checked':''}><span>When established and passing a DME range, climb further</span></label>
-    ${cv.contOn?`<div class="cvgrid"><label class="f"><span class="lab">DME</span><input type="text" class="up" data-cv="contFix" list="ptlist" value="${esc(cv.contFix||'')}" placeholder="LON"></label>${num('contDist','Range','NM',0.5)}${num('finalAlt','Climb to','ft',100)}</div>`:''}
+    ${cv.contOn?`<div class="cvgrid"><label class="f"><span class="lab">Passing DME</span><input type="text" class="up" data-cv="contFix" list="ptlist" value="${esc(cv.contFix||'')}" placeholder="e.g. LON"></label>${num('contDist','Range','NM',0.5)}${num('finalAlt','Then climb to','ft',100)}</div>
+      <p class="hint${cv.contFix&&convFix(cv.contFix)?'':' err'}">${!cv.contFix?'Enter the DME identifier, for example LON.':convFix(cv.contFix)?`${esc(cv.contFix)} found. Climb starts when established and at or beyond ${fmt(+cv.contDist||0,1)} NM.`:`${esc(cv.contFix)} not found in the AIP data. Check the identifier, or enter coordinates.`}</p>`:''}
     ${k?`<dl class="kv"><dt>SOC</dt><dd>${fmt(Math.abs(k.soc.oas))} m ${k.soc.oas<0?'past':'before'} THR · ${fmt(k.soc.alt)} ft</dd>
       <dt>${fmt(cv.ta)} ft reached</dt><dd>${fmt(k.dTA)} m · ${fmt(k.dTA/1852,2)} NM</dd>
       <dt>c</dt><dd>${fmt(k.cM)} m at ${fmt(k.tasC)} kt</dd>
@@ -1999,8 +2001,8 @@ var CONV=(function(){
     }
     var late=path(latestX,'latest'),early=path(earliestX,'earliest');
     var mids=[.2,.4,.6,.8].map(function(f){return path(earliestX+(latestX-earliestX)*f,'mid');}); // paths across the swathe, for containment checks
-    if(p.contOn&&late.sCont==null)notes.push('The latest-turn path never reaches '+(p.contFix||'DME')+' '+p.contDist+' NM or more after it is established, so the climb to '+p.finalAlt+' ft is not drawn on it.');
-    if(p.contOn&&early.sCont==null)notes.push('The earliest-turn path never reaches '+(p.contFix||'DME')+' '+p.contDist+' NM or more after it is established.');
+    if(p.contOn&&env.dmeFrom&&late.sCont==null)notes.push('The latest-turn path never reaches '+(p.contFix||'DME')+' '+p.contDist+' NM or more after it is established, so the climb to '+p.finalAlt+' ft is not drawn on it.');
+    if(p.contOn&&env.dmeFrom&&early.sCont==null)notes.push('The earliest-turn path never reaches '+(p.contFix||'DME')+' '+p.contDist+' NM or more after it is established.');
     // swathe: latest path from the earliest TP onwards, back along the earliest path
     var poly=[];late.pts.forEach(function(q){var along=q.seg==='str'?(q.p.x*u(rt).x+q.p.y*u(rt).y)*M:1e12;if(q.seg!=='str'||along>=earliestX-1)poly.push(q.p);});
     var ep=early.pts.filter(function(q){return q.seg!=='str';}).map(function(q){return q.p;});
