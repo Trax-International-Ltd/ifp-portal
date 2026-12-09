@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#002039">
 <title>Airspace boundary description</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
 /* ---- IFP house theme (mirrors the shared stylesheet of the Surface Filtering Tool / Surface List Generator) ---- */
 :root{
@@ -107,6 +109,10 @@ details.how li + li { margin-top: 6px; }
 }
 .results-head h2 { margin: 0; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
 .results-head .count { color: var(--ink-2); font-size: 13px; }
+.results-head { align-items: center; }
+.results-head .spacer { flex: 1; }
+.results-head .err { background: none; padding: 0; }
+.results-head .err:empty { display: none; }
 #results { padding: 18px 22px 40px; display: flex; flex-direction: column; gap: 18px; }
 .empty { padding: 40px 24px; color: var(--ink-2); max-width: 52ch; }
 .empty p { margin: 0 0 10px; }
@@ -140,6 +146,23 @@ th { font-weight: 500; font-size: 12px; color: var(--ink-2); }
 td.num { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
 .warn { background: var(--ifp-warn-bg); color: var(--ifp-warn); border-radius: var(--radius); padding: 8px 12px; font-size: 13px; margin-top: 12px; }
 .err { background: var(--ifp-err-bg); color: var(--ifp-err); border-radius: var(--radius); padding: 10px 14px; font-size: 13px; }
+
+.drop.small { padding: 12px; }
+.filestat { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.filestat .row { display: flex; justify-content: space-between; gap: 10px; }
+.filestat .row b { color: var(--ink); font-weight: 500; text-align: right; }
+.actions { display: flex; gap: 8px; }
+.actions .btn { flex: 1; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { background: var(--ifp-accent-400); border-color: var(--ifp-accent-400); }
+.btn:disabled { opacity: .45; cursor: default; }
+p.err { background: none; padding: 0; margin: 0; }
+p.err:empty { display: none; }
+.centres { margin-top: 16px; }
+.crow { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: center; padding: 4px 0; }
+.crow .cl { font-size: 13px; font-weight: 500; }
+.crow .cl small { display: block; font-weight: 400; color: var(--ink-3); font-size: 12px; }
+.crow select { font-size: 13px; padding: 5px 8px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -198,6 +221,22 @@ td.num { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
       </label>
     </fieldset>
 
+    <fieldset>
+      <legend>Arc centres</legend>
+      <label class="drop small" id="sdrop">
+        <input type="file" id="sfile" accept=".csv,.xlsx">
+        <div><strong>Load a CAP1732 survey</strong> (optional)</div>
+        <div style="font-size:12px;margin-top:3px">.csv or .xlsx. Lets you set each arc's centre to the ARP, a threshold or any surveyed point.</div>
+      </label>
+      <div id="sstat"></div>
+      <button type="button" class="btn small" id="sclear" hidden>Remove survey</button>
+      <label class="f">Snap distance (m)
+        <input type="number" id="snap" value="500" min="0" step="50">
+        <span class="hint">Arcs automatically use the nearest ARP or threshold within this distance of their fitted centre. Arcs whose fitted centres are this close together count as sharing one.</span>
+      </label>
+      <label class="chk"><input type="checkbox" id="share" checked> Give arcs that nearly share a centre the same centre</label>
+    </fieldset>
+
     <details class="how">
       <summary>How it works</summary>
       <ul>
@@ -205,13 +244,17 @@ td.num { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
         <li>Four or more vertices on a common circle become an arc. The centre and radius are fitted in the file's own grid, so an arc drawn as 2 NM in the GIS comes back as exactly 2 NM. The arc table also gives the true ground radius.</li>
         <li>Arc direction is the direction of travel around the centre as the boundary is listed. Use <em>Reverse direction</em> to list it the other way round, and <em>Start at</em> to choose the first and last point.</li>
         <li>A curve drawn with fewer than four vertices is treated as straight lines.</li>
+        <li>With a CAP1732 survey loaded, each arc can use a surveyed point (normally the ARP or a threshold) as its centre. The radius is then recalculated from that point, and you are warned if the arc doesn't sit evenly around it.</li>
       </ul>
     </details>
   </aside>
 
   <!-- ─────────── Results ─────────── -->
   <section class="col main">
-    <div class="results-head"><h2>Descriptions</h2><span class="count" id="count"></span></div>
+    <div class="results-head"><h2>Descriptions</h2><span class="count" id="count"></span><span class="spacer"></span>
+      <span class="err" id="experr"></span>
+      <button type="button" class="btn small" id="expDocx" disabled>Export Word</button>
+      <button type="button" class="btn small" id="expXlsx" disabled>Export Excel</button></div>
     <div class="empty" id="empty">
       <p>Load a shapefile to see its boundary description here.</p>
       <p>Each line is a point in <code>DDMMSSN DDDMMSSW</code> format, followed by <code>-</code> for a straight edge or <code>thence … by the arc of a circle …</code> for an arc.</p>
@@ -446,6 +489,24 @@ function makeToWgs(crs) {
   };
 }
 
+function helmertInv(lon, lat, crs) {
+  // WGS84 -> local datum: apply the Helmert transformation with all parameters negated (sub-mm for these sizes)
+  const h = crs.toWgs84, as = D2R / 3600;
+  const [x, y, z] = geodToEcef(lon, lat, 6378137, 1 / 298.257223563);
+  const s1 = 1 - h.s, rx = -h.rx * as, ry = -h.ry * as, rz = -h.rz * as;
+  const X = -h.tx + s1 * (x - rz * y + ry * z), Y = -h.ty + s1 * (rz * x + y - rx * z), Z = -h.tz + s1 * (-ry * x + rx * y + z);
+  return ecefToGeod(X, Y, Z, crs.a, crs.f);
+}
+function makeFromWgs(crs) {
+  const tm = crs.tm ? makeTM(crs.a, crs.f, crs.tm) : null;
+  const u = crs.unit || 1;
+  return (lon, lat) => {
+    if (crs.toWgs84) [lon, lat] = helmertInv(lon, lat, crs);
+    if (tm) { const [x, y] = tm.fwd(lon, lat); return [x / u, y / u]; }
+    return [lon, lat];
+  };
+}
+
 // ---------- Geodesic distance (Vincenty, WGS84) ----------
 function vincenty(lon1, lat1, lon2, lat2) {
   const a = 6378137, f = 1 / 298.257223563, b = a * (1 - f);
@@ -604,33 +665,42 @@ function analyseRing(ringSrc, crs, opt) {
     ring = keep.map(i => ring[i]); ll = keep.map(i => ll[i]);
   }
   // planar metres for fitting: source grid if projected, local TM if geographic
-  let ringM, planeToLL, plane;
+  let ringM, planeToLL, llToPlane, plane;
   if (crs.geographic) {
     const lon0 = ll.reduce((s, p) => s + p[0], 0) / ll.length, lat0 = ll.reduce((s, p) => s + p[1], 0) / ll.length;
     const tm = makeTM(6378137, 1 / 298.257223563, { lon0, lat0, k0: 1, fe: 0, fn: 0 });
     ringM = ll.map(p => tm.fwd(p[0], p[1]));
     planeToLL = (x, y) => tm.inv(x, y);
+    llToPlane = (lon, lat) => tm.fwd(lon, lat);
     plane = 'local';
   } else {
     const u = crs.unit || 1;
     ringM = ring.map(p => [p[0] * u, p[1] * u]);
     planeToLL = (x, y) => toWgs(x / u, y / u);
+    const fromWgs = makeFromWgs(crs);
+    llToPlane = (lon, lat) => { const p = fromWgs(lon, lat); return [p[0] * u, p[1] * u]; };
     plane = 'grid';
   }
   // signed area for orientation
   let A2 = 0; for (let i = 0; i < ringM.length; i++) { const a = ringM[i], b = ringM[(i + 1) % ringM.length]; A2 += a[0] * b[1] - b[0] * a[1]; }
   const seg = segmentRing(ringM, opt);
-  return { ring, ll, ringM, planeToLL, plane, seg, closedInput, orientation: A2 > 0 ? 'anti-clockwise' : 'clockwise', area: Math.abs(A2) / 2 };
+  return { ring, ll, ringM, planeToLL, llToPlane, plane, seg, closedInput, orientation: A2 > 0 ? 'anti-clockwise' : 'clockwise', area: Math.abs(A2) / 2 };
 }
 
 function buildDescription(an, opt) {
   // opt: startIdx (vertex index or null), reverse, dp, rdp, rtrim, merge, tol
   const { seg, ll, ringM, planeToLL } = an;
   if (seg.circle) {
-    const c = seg.circle, [lon, lat] = planeToLL(c.cx, c.cy);
-    const nm = c.R / NM;
-    return { text: `A circle radius ${fmtRadius(nm, opt.rdp, opt.rtrim)} NM centred on ${fmtLL(lon, lat, opt.dp)}`,
-      arcs: [{ cx: c.cx, cy: c.cy, R: c.R, nm, err: c.err, centreLL: [lon, lat], ground: vincenty(lon, lat, ll[0][0], ll[0][1]) }], segs: [], corners: [] };
+    const c = seg.circle, o = (opt.centres || {}).circle;
+    const arc = { key: 'circle', dir: 'circle', i: 0, cx: c.cx, cy: c.cy, R: c.R, err: c.err, fitCx: c.cx, fitCy: c.cy, fitLL: planeToLL(c.cx, c.cy), npts: ringM.length, src: null };
+    if (o) {
+      const ds = ringM.map(p => Math.hypot(p[0] - o.x, p[1] - o.y));
+      Object.assign(arc, { cx: o.x, cy: o.y, R: ds.reduce((x, y) => x + y, 0) / ds.length, spread: Math.max(...ds) - Math.min(...ds), src: o.label, srcKind: o.kind, offset: Math.hypot(o.x - c.cx, o.y - c.cy) });
+    }
+    const [lon, lat] = planeToLL(arc.cx, arc.cy);
+    arc.nm = arc.R / NM; arc.centreLL = [lon, lat]; arc.ground = vincenty(lon, lat, ll[0][0], ll[0][1]);
+    return { text: `A circle radius ${fmtRadius(arc.nm, opt.rdp, opt.rtrim)} NM centred on ${fmtLL(lon, lat, opt.dp)}`,
+      arcs: [arc], segs: [], corners: [] };
   }
   const n = seg.n;
   let segs = seg.segs0;
@@ -641,11 +711,26 @@ function buildDescription(an, opt) {
   const k = segs.findIndex(x => x.i === s);
   segs = segs.slice(k).concat(segs.slice(0, k));
   if (opt.merge) segs = mergeCollinear(segs, ringM, opt.tol);
+  // arc keys are stable (based on the as-drawn orientation) so per-arc choices survive start/reverse changes
+  segs = segs.map(x => x.kind === 'arc' ? Object.assign({}, x, { key: x.i + '-' + x.j, fitCx: x.cx, fitCy: x.cy, fitR: x.R, src: null }) : x);
+  const ov = opt.centres || {};
+  segs = segs.map(x => {
+    if (x.kind !== 'arc' || !ov[x.key]) return x;
+    const o = ov[x.key], pts = [];
+    let k = x.i; pts.push(ringM[k]); while (k !== x.j) { k = (k + 1) % n; pts.push(ringM[k]); }
+    const ds = pts.map(p => Math.hypot(p[0] - o.x, p[1] - o.y));
+    const R = ds.reduce((a, b) => a + b, 0) / ds.length;
+    const sw = sweep(pts, { cx: o.x, cy: o.y });
+    const dir = sw == null ? x.dir : (sw > 0 ? 'anti-clockwise' : 'clockwise');
+    return Object.assign({}, x, { cx: o.x, cy: o.y, R, spread: Math.max(...ds) - Math.min(...ds), src: o.label || null, srcKind: o.kind, dir,
+      dirChanged: dir !== x.dir, offset: Math.hypot(o.x - x.fitCx, o.y - x.fitCy) });
+  });
   if (opt.reverse) {
     segs = segs.slice().reverse().map(x => Object.assign({}, x, { i: x.j, j: x.i, sweep: x.sweep ? -x.sweep : x.sweep, dir: x.kind === 'arc' ? (x.dir === 'clockwise' ? 'anti-clockwise' : 'clockwise') : undefined }));
   }
   const lines = [], arcs = [];
   for (const g of segs) {
+    if (g.kind === 'arc') g.fitLL = planeToLL(g.fitCx, g.fitCy);
     const [lon, lat] = ll[g.i];
     const p = fmtLL(lon, lat, opt.dp);
     if (g.kind === 'line') lines.push(p + ' -');
@@ -662,11 +747,79 @@ function buildDescription(an, opt) {
   return { text: lines.join('\n'), segs, arcs, starts };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { unzip, parseShp, parseDbf, crsFromPrj, presetCrs, analyseRing, buildDescription, fmtLL, makeToWgs };
+// ---------- CAP1732 survey (CSV / XLSX rows) ----------
+function csvRows(text) {
+  const out = [];
+  for (const line of text.split(/\r\n|\n|\r/)) {
+    const cells = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+      else if (ch === '"') q = true; else if (ch === ',') { cells.push(cur); cur = ''; } else cur += ch;
+    }
+    cells.push(cur); out.push(cells.map(c => c.trim()));
+  }
+  return out;
+}
+// "531650.12N", "N531650.12", "0005705.03W", "-1.234", "53 16 50.12 N", "53:16:50.12"
+function parseLatLon(s, isLon) {
+  let t = String(s ?? '').trim().toUpperCase(); if (!t) return NaN;
+  const hm = t.match(/[NSEW]/); const hem = hm ? hm[0] : '';
+  t = t.replace(/[NSEW]/g, '').trim();
+  let neg = /^-/.test(t) || hem === 'S' || hem === 'W'; t = t.replace(/^[+-]/, '');
+  let v;
+  const parts = t.split(/[\s:°'"]+/).filter(Boolean);
+  if (parts.length >= 2) v = Math.abs(+parts[0]) + (+parts[1] || 0) / 60 + (+parts[2] || 0) / 3600;
+  else {
+    const [ip, fp] = t.split('.');
+    const degW = isLon ? 3 : 2;
+    if (ip.length >= degW + 4 || (ip.length === degW + 4 - 1 && isLon)) {
+      const d = +ip.slice(0, -4), mi = +ip.slice(-4, -2), se = +(ip.slice(-2) + '.' + (fp || '0'));
+      if (mi >= 60 || se >= 60) return NaN; v = d + mi / 60 + se / 3600;
+    } else v = parseFloat(t);
+  }
+  if (!isFinite(v)) return NaN;
+  return neg ? -v : v;
+}
+function parseSurvey(rows) {
+  const meta = {}; let hi = -1;
+  for (let i = 0; i < Math.min(rows.length, 300); i++) {
+    const up = rows[i].map(c => String(c ?? '').trim().toUpperCase());
+    if (up.some(c => c.startsWith('LATITUDE')) && up.some(c => c.startsWith('LONGITUDE'))) { hi = i; break; }
+    const m = String(rows[i][0] ?? '').match(/^\s*([A-Za-z0-9 ]+?)\s*:\s*(.*)$/);
+    if (m) meta[m[1]] = (m[2] || rows[i][1] || '').toString().trim();
+  }
+  if (hi < 0) throw new Error('No header row with LATITUDE and LONGITUDE columns was found. Is this a CAP1732 survey file?');
+  const H = rows[hi].map(c => String(c ?? '').trim().toUpperCase());
+  const col = (...tests) => { for (const t of tests) { const i = H.findIndex(h => typeof t === 'string' ? h === t : t.test(h)); if (i >= 0) return i; } return -1; };
+  const ix = {
+    lat: col('LATITUDE', /^LATITUDE/), lon: col('LONGITUDE', /^LONGITUDE/),
+    type: col('TYPE OF FEATURE', /TYPE/), ident: col('IDENTIFICATION', /^IDENT/), assoc: col(/ASSOC/),
+    rid: col('RECORD IDENTIFIER', /RECORD/), site: col('SITE NAME', /^SITE/), elev: col('ORTHOMETRIC HEIGHT (M)', /ORTHOMETRIC.*\(M\)/, /ELEV.*\(M\)/),
+  };
+  const pts = []; let skipped = 0;
+  for (let i = hi + 1; i < rows.length; i++) {
+    const r = rows[i]; if (!r || r.every(c => !String(c ?? '').trim())) continue;
+    const g = k => ix[k] >= 0 ? String(r[ix[k]] ?? '').trim() : '';
+    const lat = parseLatLon(g('lat'), false), lon = parseLatLon(g('lon'), true);
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { skipped++; continue; }
+    const type = g('type'), ident = g('ident');
+    let assoc = g('assoc'); if (/^\d[LRCB]?$/i.test(assoc)) assoc = '0' + assoc.toUpperCase();
+    const identHasType = ident && type && ident.toUpperCase().includes(type.toUpperCase());
+    const name = (identHasType ? [ident, assoc && !ident.includes(assoc) ? assoc : ''] : [type, assoc && assoc !== type ? assoc : '', ident && ident !== type && ident !== assoc ? ident : '']).filter(Boolean).join(' ');
+    pts.push({ i: pts.length, lat, lon, type: type.toUpperCase(), assoc, ident, rid: g('rid'), site: g('site'), elev: parseFloat(g('elev')), name: name || ('Record ' + (g('rid') || pts.length + 1)) });
+  }
+  if (!pts.length) throw new Error('The survey has a header row but no rows with valid coordinates.');
+  return { pts, meta, skipped, site: meta.AerodromeIdent || (pts[0] && pts[0].site) || '' };
+}
+// Points that are usual arc centres: ARP and thresholds (incl. displaced)
+function isCentreType(p) { return /(^|[^A-Z])(ARP|THR|DTHR|THRESHOLD)([^A-Z]|$)/.test(p.type) || /^(ARP|THR)/.test(p.type); }
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { csvRows, parseLatLon, parseSurvey, isCentreType, makeFromWgs, unzip, parseShp, parseDbf, crsFromPrj, presetCrs, analyseRing, buildDescription, fmtLL, makeToWgs };
 
 </script>
 <script>
-const state = { datasets: [], dp: 'both', rdp: 2, ringOpts: {} };
+const state = { datasets: [], dp: 'both', rdp: 2, ringOpts: {}, survey: null, surveyErr: null, exportItems: [] };
 const $ = id => document.getElementById(id);
 
 function setSeg(id, val, cb) {
@@ -677,17 +830,30 @@ function setSeg(id, val, cb) {
 }
 setSeg('dpSeg', state.dp, v => state.dp = v);
 setSeg('rdpSeg', state.rdp, v => state.rdp = +v);
-['rtrim', 'merge'].forEach(id => $(id).addEventListener('change', render));
+['rtrim', 'merge', 'share'].forEach(id => $(id).addEventListener('change', render));
+$('snap').addEventListener('change', render);
 $('crs').addEventListener('change', () => { analyseAll(); render(); });
 $('tol').addEventListener('change', () => { analyseAll(); render(); });
 
-const drop = $('drop');
-['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => handleFiles([...e.dataTransfer.files]));
-$('file').addEventListener('change', e => { handleFiles([...e.target.files]); e.target.value = ''; });
+function wireDrop(dropId, inputId, handler) {
+  const drop = $(dropId);
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => handler([...e.dataTransfer.files]));
+  $(inputId).addEventListener('change', e => { handler([...e.target.files]); e.target.value = ''; });
+}
+wireDrop('drop', 'file', handleFiles);
+wireDrop('sdrop', 'sfile', handleSurvey);
+$('sclear').addEventListener('click', () => { state.survey = null; state.surveyErr = null; for (const k in state.ringOpts) state.ringOpts[k].centre = {}; renderSurveyStat(); render(); });
+$('expDocx').addEventListener('click', () => runExport(exportDocx, $('expDocx')));
+$('expXlsx').addEventListener('click', () => runExport(exportXlsx, $('expXlsx')));
 
 async function handleFiles(files) {
+  // A survey dropped on the shapefile box is passed on to the survey loader
+  const surveyFiles = files.filter(f => /\.(csv|xlsx|xls)$/i.test(f.name));
+  files = files.filter(f => !/\.(csv|xlsx|xls)$/i.test(f.name));
+  if (surveyFiles.length) await handleSurvey(surveyFiles);
+  if (!files.length) return;
   const errors = [];
   const entries = [];
   for (const f of files) {
@@ -718,6 +884,47 @@ async function handleFiles(files) {
   state.errors = errors;
   state.ringOpts = added.length ? {} : state.ringOpts;
   analyseAll(); render();
+}
+
+async function readSheetRows(buf) {
+  if (typeof ExcelJS === 'undefined') throw new Error('The Excel reader could not be loaded (no internet access?). Save the survey as .csv and try again.');
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
+  const ws = wb.worksheets[0]; const rows = [];
+  const nc = ws.columnCount;
+  for (let r = 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r), out = [];
+    for (let c = 1; c <= nc; c++) out.push(String(row.getCell(c).text ?? '').trim());
+    rows.push(out);
+  }
+  return rows;
+}
+async function handleSurvey(files) {
+  const f = files.find(x => /\.(csv|xlsx)$/i.test(x.name)) || files[0];
+  if (!f) return;
+  try {
+    let rows;
+    if (/\.xlsx$/i.test(f.name)) rows = await readSheetRows(await f.arrayBuffer());
+    else if (/\.xls$/i.test(f.name)) throw new Error('Old-style .xls files are not supported. Save the survey as .xlsx or .csv.');
+    else rows = csvRows(await f.text());
+    const sv = parseSurvey(rows);
+    sv.file = f.name;
+    state.survey = sv; state.surveyErr = null;
+  } catch (e) { state.survey = null; state.surveyErr = `${f.name}: ${e.message}`; }
+  for (const k in state.ringOpts) state.ringOpts[k].centre = {};
+  state.datasets.forEach(ds => (ds.rings || []).forEach(r => r.svPlane = null));
+  renderSurveyStat(); render();
+}
+function renderSurveyStat() {
+  const el = $('sstat'), sv = state.survey;
+  $('sclear').hidden = !sv;
+  if (state.surveyErr) { el.innerHTML = `<p class="err">${esc(state.surveyErr)}</p>`; return; }
+  if (!sv) { el.innerHTML = ''; return; }
+  const cen = sv.pts.filter(isCentreType);
+  el.innerHTML = `<div class="filestat"><div class="row"><span>File</span><b>${esc(sv.file)}</b></div>
+    ${sv.site ? `<div class="row"><span>Site</span><b>${esc(sv.site)}</b></div>` : ''}
+    <div class="row"><span>Points</span><b>${sv.pts.length}</b></div>
+    <div class="row"><span>ARP / thresholds</span><b>${cen.length ? esc(cen.map(p => p.name).join(', ')) : 'none found'}</b></div>
+    ${sv.skipped ? `<div class="row"><span>Rows skipped</span><b>${sv.skipped}</b></div>` : ''}</div>`;
 }
 
 function analyseAll() {
@@ -752,10 +959,71 @@ function featureLabel(ds, fi) {
   return key ? r[key] : null;
 }
 
+// ---------- Arc centres ----------
+function surveyInPlane(rg) {
+  if (!state.survey) return [];
+  if (!rg.svPlane) rg.svPlane = state.survey.pts.map(p => { const [x, y] = rg.an.llToPlane(p.lon, p.lat); return Object.assign({}, p, { x, y }); });
+  return rg.svPlane;
+}
+function resolveCentres(rg, arcs, ro) {
+  const snap = Math.max(0, parseFloat($('snap').value) || 0);
+  const share = $('share').checked;
+  const sv = surveyInPlane(rg);
+  // groups of arcs whose fitted centres (nearly) coincide
+  const parent = arcs.map((_, i) => i);
+  const find = i => parent[i] === i ? i : (parent[i] = find(parent[i]));
+  for (let i = 0; i < arcs.length; i++) for (let j = i + 1; j < arcs.length; j++)
+    if (Math.hypot(arcs[i].fitCx - arcs[j].fitCx, arcs[i].fitCy - arcs[j].fitCy) <= snap) parent[find(i)] = find(j);
+  const groups = {};
+  arcs.forEach((a, i) => (groups[find(i)] = groups[find(i)] || []).push(i));
+  const centres = {}, info = {};
+  arcs.forEach((a, i) => {
+    const g = groups[find(i)];
+    const shared = g.length > 1 ? { x: g.reduce((s, k) => s + arcs[k].fitCx, 0) / g.length, y: g.reduce((s, k) => s + arcs[k].fitCy, 0) / g.length, n: g.length } : null;
+    const ref = shared && share ? shared : { x: a.fitCx, y: a.fitCy };
+    const near = sv.map(p => Object.assign({}, p, { d: Math.hypot(p.x - ref.x, p.y - ref.y) })).sort((p, q) => p.d - q.d);
+    const autoPt = near.find(p => isCentreType(p) && p.d <= snap) || null;
+    let auto;
+    if (autoPt) auto = 'sv:' + autoPt.i;
+    else if (shared && share) auto = 'shared';
+    else auto = 'fit';
+    const choice = (ro.centre && ro.centre[a.key]) || 'auto';
+    const eff = choice === 'auto' ? auto : choice;
+    if (eff === 'shared' && shared) centres[a.key] = { x: shared.x, y: shared.y, label: 'Shared centre', kind: 'shared' };
+    else if (eff.startsWith('sv:')) {
+      const p = sv[+eff.slice(3)];
+      if (p) centres[a.key] = { x: p.x, y: p.y, label: p.name, kind: 'survey' };
+    }
+    info[a.key] = { choice, auto, autoPt, shared, near: near.slice(0, 60).filter(p => p.d <= 20 * NM || isCentreType(p)) };
+  });
+  return { centres, info };
+}
+function centreLabel(eff, inf, rg) {
+  if (eff === 'fit') return 'Fitted centre';
+  if (eff === 'shared') return `Shared centre (${inf.shared.n} arcs)`;
+  const p = (rg.svPlane || [])[+eff.slice(3)];
+  return p ? `${p.name} (survey)` : '—';
+}
+function centreSelect(a, inf, rg) {
+  const dist = d => d < 1000 ? `${d.toFixed(0)} m` : `${(d / NM).toFixed(2)} NM`;
+  const autoTxt = 'Auto: ' + centreLabel(inf.auto, inf, rg) + (inf.autoPt ? `, ${dist(inf.autoPt.d)} from fitted` : '');
+  const opts = [`<option value="auto">${esc(autoTxt)}</option>`,
+    `<option value="fit">Fitted centre · ${fmtLL(a.fitLL[0], a.fitLL[1], 2)}</option>`];
+  if (inf.shared) { const ll = rg.an.planeToLL(inf.shared.x, inf.shared.y); opts.push(`<option value="shared">Shared centre of ${inf.shared.n} arcs · ${fmtLL(ll[0], ll[1], 2)}</option>`); }
+  const cen = inf.near.filter(isCentreType), other = inf.near.filter(p => !isCentreType(p)).slice(0, 30);
+  const o = p => `<option value="sv:${p.i}">${esc(p.name)} · ${fmtLL(p.lon, p.lat, 2)} · ${dist(p.d)}</option>`;
+  if (cen.length) opts.push(`<optgroup label="Survey: ARP and thresholds">${cen.map(o).join('')}</optgroup>`);
+  if (other.length) opts.push(`<optgroup label="Survey: other points nearby">${other.map(o).join('')}</optgroup>`);
+  return `<select data-arc="${a.key}">${opts.join('').replace(`value="${inf.choice}"`, `value="${inf.choice}" selected`)}</select>`;
+}
+
+// ---------- Render ----------
 function render() {
   const out = $('results'); out.innerHTML = '';
+  state.exportItems = [];
   $('empty').hidden = state.datasets.length > 0 || (state.errors || []).length > 0;
-  $('count').textContent = state.datasets.length ? state.datasets.reduce((n, d) => n + (d.rings ? d.rings.length : 0), 0) + ' boundar' + (state.datasets.reduce((n, d) => n + (d.rings ? d.rings.length : 0), 0) === 1 ? 'y' : 'ies') : '';
+  const nb = state.datasets.reduce((n, d) => n + (d.rings ? d.rings.length : 0), 0);
+  $('count').textContent = state.datasets.length ? nb + ' boundar' + (nb === 1 ? 'y' : 'ies') : '';
   (state.errors || []).forEach(e => out.insertAdjacentHTML('beforeend', `<div class="err">${esc(e)}</div>`));
   const dps = state.dp === 'both' ? [0, 2] : [+state.dp];
   for (const ds of state.datasets) {
@@ -764,31 +1032,35 @@ function render() {
     ds.rings.forEach(rg => {
       const key = `${ds.base}|${rg.fi}|${rg.ri}`;
       const label = featureLabel(ds, rg.fi);
-      let title = esc(ds.base);
+      let title = ds.base;
       if (multi) title += ` · feature ${rg.fi + 1}${rg.ri ? `, ring ${rg.ri + 1}` : ''}`;
-      if (label) title += ` · ${esc(label)}`;
+      if (label) title += ` · ${label}`;
       const card = document.createElement('section'); card.className = 'card';
-      if (rg.error) { card.innerHTML = `<div class="card-h"><h2>${title}</h2></div><div class="out"><div class="err">${esc(rg.error)}</div></div>`; out.appendChild(card); return; }
-      const ro = state.ringOpts[key] = state.ringOpts[key] || { startIdx: null, reverse: false };
+      if (rg.error) { card.innerHTML = `<div class="card-h"><h2>${esc(title)}</h2></div><div class="out"><div class="err">${esc(rg.error)}</div></div>`; out.appendChild(card); return; }
+      const ro = state.ringOpts[key] = state.ringOpts[key] || { startIdx: null, reverse: false, centre: {} };
       const base = { startIdx: ro.startIdx, reverse: ro.reverse, rdp: state.rdp, rtrim: $('rtrim').checked, merge: $('merge').checked, tol: parseFloat($('tol').value) || 1 };
-      const descs = dps.map(dp => ({ dp, d: buildDescription(rg.an, Object.assign({ dp }, base)) }));
+      const raw = buildDescription(rg.an, Object.assign({ dp: 0 }, base));
+      const { centres, info } = resolveCentres(rg, raw.arcs, ro);
+      const descs = dps.map(dp => ({ dp, d: buildDescription(rg.an, Object.assign({ dp, centres }, base)) }));
       const d0 = descs[0].d;
       const warnings = [...ds.crs.warnings];
       if (!rg.closed) warnings.push('This shape is an open line, not a closed polygon. The description closes it back to its first point.');
       d0.arcs.forEach((a, k) => {
-        const r = a.nm, rounded = Math.round(r * Math.pow(10, state.rdp)) / Math.pow(10, state.rdp);
-        if (Math.abs(r - Math.round(r * 10) / 10) > 0.003) warnings.push(`Arc ${k + 1} has a fitted radius of ${r.toFixed(3)} NM, which is not a round figure. Check it against the intended value.`);
+        if (!a.src && Math.abs(a.nm - Math.round(a.nm * 10) / 10) > 0.003) warnings.push(`Arc ${k + 1} has a fitted radius of ${a.nm.toFixed(3)} NM, which is not a round figure. Check it against the intended value.`);
+        if (a.src && a.spread > 50) warnings.push(`Arc ${k + 1}: the arc's points are between ${(a.R - a.spread / 2).toFixed(0)} and ${(a.R + a.spread / 2).toFixed(0)} m from ${a.src}, a spread of ${a.spread.toFixed(0)} m. That point may not be the arc's real centre.`);
+        if (a.src && a.dirChanged) warnings.push(`Arc ${k + 1}: around ${a.src} the arc runs ${a.dir}, the opposite of its fitted centre. Check the chosen centre.`);
       });
 
-      // header + options
       const corners = d0.starts || [];
       const startSel = corners.length ? `<label class="f inline">Start at <select data-k="start">${corners.map(i => {
         const [lon, lat] = rg.an.ll[i];
         return `<option value="${i}" ${(ro.startIdx === i || (ro.startIdx == null && i === corners[0])) ? 'selected' : ''}>${fmtLL(lon, lat, 0)} (vertex ${i + 1})</option>`; }).join('')}</select></label>` : '';
+      const centreRows = d0.arcs.map((a, k) => `<div class="crow"><span class="cl">Arc ${k + 1} <small>${fmtRadius(a.nm, state.rdp, $('rtrim').checked)} NM ${a.dir}</small></span>${centreSelect(a, info[a.key], rg)}</div>`).join('');
+      const metaTxt = `${ds.crs.name} · ${rg.an.ring.length} vertices · ${d0.arcs.length} arc${d0.arcs.length === 1 ? '' : 's'} · area ${(rg.an.area / NM / NM).toFixed(1)} NM²`;
       card.innerHTML = `
         <div class="card-h">
-          <h2>${title}</h2>
-          <span class="meta">${esc(ds.crs.name)} · ${rg.an.ring.length} vertices · ${d0.arcs.length} arc${d0.arcs.length === 1 ? '' : 's'} · area ${(rg.an.area / NM / NM).toFixed(1)} NM²</span>
+          <h2>${esc(title)}</h2>
+          <span class="meta">${esc(metaTxt)}</span>
           <span class="spacer"></span>
           <div class="ringopts">${startSel}
             ${corners.length ? `<label class="chk"><input type="checkbox" data-k="rev" ${ro.reverse ? 'checked' : ''}> Reverse direction</label>` : ''}
@@ -798,49 +1070,72 @@ function render() {
           <div class="out">
             ${descs.map(({ dp, d }) => `<div class="block"><div class="block-h"><span>${dp === 0 ? 'Whole seconds' : dp + ' dp seconds'}</span><button class="btn small copy" data-t="${esc(d.text)}">Copy</button></div><pre>${esc(d.text)}</pre></div>`).join('')}
             ${warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('')}
+            ${d0.arcs.length ? `<div class="centres"><div class="block-h"><span>Arc centres</span>${state.survey ? '' : '<span class="hint">Load a survey to choose an ARP or threshold</span>'}</div>${centreRows}</div>` : ''}
             ${d0.arcs.length ? arcTable(d0.arcs) : ''}
           </div>
-          <div class="prev">${preview(rg.an, d0, ro.reverse)}
-            <div class="legend"><span><i style="background:var(--accent)"></i>Straight</span><span><i style="background:var(--arc)"></i>Arc</span><span>+ arc centre</span><span>● start</span></div>
+          <div class="prev">${preview(rg, d0, ro.reverse)}
+            <div class="legend"><span><i style="background:var(--accent)"></i>Straight</span><span><i style="background:var(--arc)"></i>Arc</span><span>+ arc centre</span><span>● start</span>${state.survey ? '<span>▲ ARP / THR</span>' : ''}</div>
           </div>
         </div>`;
       card.querySelector('[data-k=start]')?.addEventListener('change', e => { ro.startIdx = +e.target.value; render(); });
       card.querySelector('[data-k=rev]')?.addEventListener('change', e => { ro.reverse = e.target.checked; render(); });
+      card.querySelectorAll('select[data-arc]').forEach(sel => sel.addEventListener('change', e => { ro.centre[sel.dataset.arc] = e.target.value; render(); }));
       out.appendChild(card);
+      state.exportItems.push({ title, meta: metaTxt, descs: descs.map(({ dp, d }) => ({ label: dp === 0 ? 'Whole seconds' : dp + ' dp seconds', text: d.text })),
+        arcs: d0.arcs, warnings, svg: preview(rg, d0, ro.reverse, EXPORT_PAL) });
     });
   }
   out.querySelectorAll('.copy').forEach(b => b.addEventListener('click', () => copyText(b)));
+  $('expDocx').disabled = $('expXlsx').disabled = !state.exportItems.length;
 }
 
+function srcText(a) { return a.src ? (a.srcKind === 'shared' ? 'Shared fitted centre' : a.src + ' (survey)') : 'Fitted'; }
 function arcTable(arcs) {
-  return `<div class="tw"><table><thead><tr><th>Arc</th><th>Direction</th><th>Radius (fitted)</th><th>Grid / ground</th><th>Centre</th><th>Points</th><th>Fit error</th></tr></thead><tbody>${arcs.map((a, k) => `
+  return `<div class="tw"><table><thead><tr><th>Arc</th><th>Direction</th><th>Radius</th><th>Grid / ground</th><th>Centre</th><th>Centre from</th><th>Fit</th></tr></thead><tbody>${arcs.map((a, k) => `
     <tr><td>${k + 1}</td><td class="dir">${a.dir}</td><td class="num">${a.nm.toFixed(4)} NM</td>
     <td class="num">${a.R.toFixed(2)} m<br>${a.ground.toFixed(2)} m</td>
-    <td class="num">${fmtLL(a.centreLL[0], a.centreLL[1], 2)}</td><td class="num">${a.npts ?? ''}</td>
-    <td class="num">${a.err < 0.001 ? '&lt;1 mm' : a.err.toFixed(3) + ' m'}</td></tr>`).join('')}</tbody></table></div>`;
+    <td class="num">${fmtLL(a.centreLL[0], a.centreLL[1], 2)}</td>
+    <td>${esc(srcText(a))}${a.src ? `<br><span class="hint">${a.offset.toFixed(1)} m from fitted</span>` : ''}</td>
+    <td class="num">${a.src ? `±${(a.spread / 2).toFixed(1)} m` : (a.err < 0.001 ? '&lt;1 mm' : a.err.toFixed(3) + ' m')}<br><span class="hint">${a.npts ?? ''} pts</span></td></tr>`).join('')}</tbody></table></div>`;
 }
 
-function preview(an, d, reverse) {
+const SCREEN_PAL = { line: 'var(--accent)', arc: 'var(--arc)', muted: 'var(--muted)', ink: 'var(--ink)', panel: 'var(--panel)', sv: 'var(--ink-3)', bg: 'none', font: 'inherit' };
+const EXPORT_PAL = { line: '#0982C1', arc: '#b3541e', muted: '#6f7f8d', ink: '#1b2733', panel: '#ffffff', sv: '#6f7f8d', bg: '#ffffff', font: 'Arial, Helvetica, sans-serif' };
+function preview(rg, d, reverse, pal = SCREEN_PAL) {
+  const an = rg.an;
   const pts = an.ringM; let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
   const ext = p => { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); };
   pts.forEach(ext); d.arcs.forEach(a => ext([a.cx, a.cy]));
-  const W = 300, H = 260, pad = 16, s = Math.min((W - 2 * pad) / (maxx - minx || 1), (H - 2 * pad) / (maxy - miny || 1));
+  const W = 300, H = 260, pad = 18, s = Math.min((W - 2 * pad) / (maxx - minx || 1), (H - 2 * pad) / (maxy - miny || 1));
   const ox = (W - s * (maxx - minx)) / 2, oy = (H - s * (maxy - miny)) / 2;
   const X = p => (ox + (p[0] - minx) * s).toFixed(1), Y = p => (H - oy - (p[1] - miny) * s).toFixed(1);
-  const n = pts.length; let paths = '';
+  const n = pts.length; let paths = pal.bg !== 'none' ? `<rect width="${W}" height="${H}" fill="${pal.bg}"/>` : '';
+  // survey ARP / thresholds inside the frame
+  if (state.survey) surveyInPlane(rg).filter(isCentreType).forEach(p => {
+    const x = +X([p.x, p.y]), y = +Y([p.x, p.y]);
+    if (x < 2 || x > W - 2 || y < 2 || y > H - 2) return;
+    paths += `<path d="M${x} ${y - 3.5}l3.2 6h-6.4z" fill="${pal.sv}" opacity=".7"/>`;
+  });
   const walk = (i, j, rev) => { const r = []; let k = i; r.push(pts[k]); while (k !== j) { k = (k + (rev ? -1 : 1) + n) % n; r.push(pts[k]); } return r; };
-  if (!d.segs.length) { paths += `<polygon points="${pts.map(p => X(p) + ',' + Y(p)).join(' ')}" fill="none" stroke="var(--arc)" stroke-width="2"/>`; }
+  if (!d.segs.length) { paths += `<polygon points="${pts.map(p => X(p) + ',' + Y(p)).join(' ')}" fill="none" stroke="${pal.arc}" stroke-width="2"/>`; }
   d.segs.forEach(g => {
     const poly = walk(g.i, g.j, reverse);
-    paths += `<polyline points="${poly.map(p => X(p) + ',' + Y(p)).join(' ')}" fill="none" stroke="${g.kind === 'arc' ? 'var(--arc)' : 'var(--accent)'}" stroke-width="2" stroke-linejoin="round"/>`;
+    paths += `<polyline points="${poly.map(p => X(p) + ',' + Y(p)).join(' ')}" fill="none" stroke="${g.kind === 'arc' ? pal.arc : pal.line}" stroke-width="2" stroke-linejoin="round"/>`;
   });
-  d.arcs.forEach(a => {
+  const labelled = new Set();
+  d.arcs.forEach((a, k) => {
     const c = [a.cx, a.cy];
-    paths += `<line x1="${X(c)}" y1="${Y(c)}" x2="${X(pts[a.i])}" y2="${Y(pts[a.i])}" stroke="var(--muted)" stroke-dasharray="3 3" stroke-width="1"/>`;
-    paths += `<path d="M${+X(c) - 5} ${Y(c)}h10M${X(c)} ${+Y(c) - 5}v10" stroke="var(--arc)" stroke-width="1.5"/>`;
+    paths += `<line x1="${X(c)}" y1="${Y(c)}" x2="${X(pts[a.i])}" y2="${Y(pts[a.i])}" stroke="${pal.muted}" stroke-dasharray="3 3" stroke-width="1"/>`;
+    paths += `<path d="M${+X(c) - 5} ${Y(c)}h10M${X(c)} ${+Y(c) - 5}v10" stroke="${pal.arc}" stroke-width="1.5"/>`;
+    const key = X(c) + ',' + Y(c);
+    if (a.src && a.srcKind === 'survey' && !labelled.has(key)) {
+      labelled.add(key);
+      const right = +X(c) < W - 90;
+      paths += `<text x="${+X(c) + (right ? 7 : -7)}" y="${+Y(c) - 6}" font-size="10" font-family="${pal.font}" fill="${pal.ink}" stroke="${pal.panel}" stroke-width="3" paint-order="stroke" text-anchor="${right ? 'start' : 'end'}">${esc(a.src)}</text>`;
+    }
   });
-  d.segs.forEach((g, k) => { paths += `<circle cx="${X(pts[g.i])}" cy="${Y(pts[g.i])}" r="${k === 0 ? 4.5 : 2.5}" fill="${k === 0 ? 'var(--ink)' : 'var(--panel)'}" stroke="var(--ink)" stroke-width="1.2"/>`; });
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Boundary preview">${paths}</svg>`;
+  d.segs.forEach((g, k) => { paths += `<circle cx="${X(pts[g.i])}" cy="${Y(pts[g.i])}" r="${k === 0 ? 4.5 : 2.5}" fill="${k === 0 ? pal.ink : pal.panel}" stroke="${pal.ink}" stroke-width="1.2"/>`; });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Boundary preview">${paths}</svg>`;
 }
 
 async function copyText(b) {
@@ -854,6 +1149,124 @@ async function copyText(b) {
   b.textContent = 'Copied'; b.classList.add('done');
   setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 1500);
 }
+
+// ---------- Export ----------
+async function runExport(fn, btn) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…'; $('experr').textContent = '';
+  try { await fn(); }
+  catch (e) { $('experr').textContent = 'Export failed: ' + e.message; }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+function svgToPng(svg, scale = 3) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = img.width * scale; c.height = img.height * scale;
+      const g = c.getContext('2d'); g.scale(scale, scale); g.drawImage(img, 0, 0);
+      c.toBlob(b => b ? b.arrayBuffer().then(buf => res({ bytes: new Uint8Array(buf), w: img.width, h: img.height })) : rej(new Error('Could not render the diagram')), 'image/png');
+    };
+    img.onerror = () => rej(new Error('Could not render the diagram'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+function exportName(ext) {
+  const b = state.datasets.length === 1 ? state.datasets[0].base : 'airspace-boundaries';
+  return `${b.replace(/[^\w\- ]+/g, '_')} - boundary description.${ext}`;
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function arcRows(arcs) {
+  return arcs.map((a, k) => [String(k + 1), a.dir, fmtRadius(a.nm, state.rdp, $('rtrim').checked) + ' NM', a.nm.toFixed(4), a.R.toFixed(2), a.ground.toFixed(2),
+    fmtLL(a.centreLL[0], a.centreLL[1], 2), srcText(a)]);
+}
+const ARC_HEAD = ['Arc', 'Direction', 'Radius', 'Radius (NM, exact)', 'Grid radius (m)', 'Ground radius (m)', 'Centre', 'Centre from'];
+
+async function exportXlsx() {
+  if (typeof ExcelJS === 'undefined') throw new Error('the Excel library could not be loaded (no internet access?)');
+  const wb = new ExcelJS.Workbook(); wb.creator = 'IFP Portal'; wb.created = new Date();
+  const used = new Set();
+  for (const it of state.exportItems) {
+    let name = it.title.replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 28).trim() || 'Boundary', nm = name, k = 2;
+    while (used.has(nm.toLowerCase())) nm = `${name.slice(0, 26)} ${k++}`; used.add(nm.toLowerCase());
+    const ws = wb.addWorksheet(nm, { views: [{ showGridLines: false }] });
+    [7, 15, 10, 17, 15, 17, 26, 26].forEach((w, c) => ws.getColumn(c + 1).width = w);
+    let r = 1;
+    const put = (v, style) => { const cell = ws.getCell(r, 1); cell.value = v; if (style) Object.assign(cell, style); r++; return cell; };
+    put(it.title, { font: { bold: true, size: 14, color: { argb: 'FF002039' } } });
+    put(it.meta, { font: { size: 10, color: { argb: 'FF5B6B7A' } } });
+    r++;
+    for (const d of it.descs) {
+      put(d.label.toUpperCase(), { font: { bold: true, size: 9, color: { argb: 'FF6F7F8D' } } });
+      for (const line of d.text.split('\n')) put(line, { font: { name: 'Consolas', size: 10 } });
+      r++;
+    }
+    if (it.warnings.length) { for (const w of it.warnings) put(w, { font: { size: 10, color: { argb: 'FF9A6700' } }, alignment: { wrapText: true } }); r++; }
+    const imgRow = r;
+    const png = await svgToPng(it.svg, 3);
+    const id = wb.addImage({ buffer: png.bytes, extension: 'png' });
+    ws.addImage(id, { tl: { col: 0, row: imgRow - 1 }, ext: { width: png.w * 1.6, height: png.h * 1.6 } });
+    r += Math.ceil(png.h * 1.6 / 20) + 2;
+    if (it.arcs.length) {
+      put('ARCS', { font: { bold: true, size: 9, color: { argb: 'FF6F7F8D' } } });
+      const hdr = ws.getRow(r); ARC_HEAD.forEach((h, c) => { const cell = hdr.getCell(c + 1); cell.value = h; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2F5' } }; }); r++;
+      for (const row of arcRows(it.arcs)) { const x = ws.getRow(r); row.forEach((v, c) => { x.getCell(c + 1).value = c === 3 || c === 4 || c === 5 ? +v : v; }); r++; }
+    }
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), exportName('xlsx'));
+}
+
+function xe(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+async function exportDocx() {
+  if (typeof JSZip === 'undefined') throw new Error('the zip library could not be loaded (no internet access?)');
+  const zip = new JSZip(); const body = []; const rels = []; let imgN = 0;
+  const p = (text, o = {}) => {
+    const rpr = `<w:rPr>${o.font ? `<w:rFonts w:ascii="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/>` : ''}${o.b ? '<w:b/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}${o.sz ? `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>` : ''}</w:rPr>`;
+    const ppr = `<w:pPr>${o.style ? `<w:pStyle w:val="${o.style}"/>` : ''}<w:spacing w:before="${o.before ?? 0}" w:after="${o.after ?? 0}"/>${o.keep ? '<w:keepNext/>' : ''}</w:pPr>`;
+    return `<w:p>${ppr}<w:r>${rpr}<w:t xml:space="preserve">${xe(text)}</w:t></w:r></w:p>`;
+  };
+  const cellXml = (t, head) => `<w:tc><w:tcPr>${head ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F5"/>' : ''}</w:tcPr><w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr><w:r><w:rPr>${head ? '<w:b/>' : ''}<w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">${xe(t)}</w:t></w:r></w:p></w:tc>`;
+  for (const [idx, it] of state.exportItems.entries()) {
+    body.push(p(it.title, { style: 'Heading1', before: idx ? 360 : 0, after: 60 }));
+    body.push(p(it.meta, { color: '5B6B7A', sz: 18, after: 200 }));
+    for (const d of it.descs) {
+      body.push(p(d.label.toUpperCase(), { b: true, color: '6F7F8D', sz: 16, after: 60, keep: true }));
+      const lines = d.text.split('\n');
+      lines.forEach((l, i) => body.push(p(l, { font: 'Consolas', sz: 19, after: i === lines.length - 1 ? 200 : 0, keep: i < lines.length - 1 })));
+    }
+    for (const w of it.warnings) body.push(p(w, { color: '9A6700', sz: 18, after: 80 }));
+    if (it.arcs.length) {
+      const head = ['Arc', 'Direction', 'Radius', 'Grid / ground radius (m)', 'Centre', 'Centre from'];
+      const rows = arcRows(it.arcs).map(r => [r[0], r[1], r[2], `${r[4]} / ${r[5]}`, r[6], r[7]]);
+      const widths = [700, 1700, 1300, 2600, 3400, 4000];
+      body.push(`<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CFD8E0"/><w:bottom w:val="single" w:sz="4" w:color="CFD8E0"/><w:insideH w:val="single" w:sz="4" w:color="E2E8EE"/></w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>` +
+        [head, ...rows].map((r, i) => `<w:tr>${i === 0 ? '<w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>' : '<w:trPr><w:cantSplit/></w:trPr>'}${r.map(t => cellXml(t, i === 0)).join('')}</w:tr>`).join('') + `</w:tbl>`);
+      body.push(p('', { after: 120 }));
+    }
+    const png = await svgToPng(it.svg, 3);
+    imgN++; const rid = 'rImg' + imgN;
+    zip.file(`word/media/image${imgN}.png`, png.bytes);
+    rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${imgN}.png"/>`);
+    const cx = Math.round(png.w * 1.15 * 9525), cy = Math.round(png.h * 1.15 * 9525);
+    body.push(`<w:p><w:pPr><w:spacing w:before="120" w:after="200"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${imgN}" name="Diagram ${imgN}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${imgN}" name="image${imgN}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`);
+  }
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="002039"/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style></w:styles>`;
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`);
+  zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${rels.join('')}</Relationships>`);
+  zip.file('word/document.xml', doc);
+  zip.file('word/styles.xml', styles);
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  download(blob, exportName('docx'));
+}
+
+renderSurveyStat();
 
 </script>
 </body>
