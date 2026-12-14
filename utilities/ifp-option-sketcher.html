@@ -106,7 +106,13 @@ td.note1{white-space:normal;max-width:260px;color:var(--muted)}
 .ovlegend{left:10px;top:52px;width:auto;min-width:170px;max-width:min(300px,calc(100% - 20px));max-height:calc(100% - 120px);overflow:auto;padding:8px 10px 8px;font-size:13px}
 .ovlegend h3{margin:0 0 6px;font:600 12px var(--f-display);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:10px}
 .ovlegend ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
-.ovlegend li{display:grid;grid-template-columns:26px 1fr;gap:8px;align-items:center}
+.ovlegend li{display:grid;grid-template-columns:26px 1fr 20px;gap:8px;align-items:center}
+.ovlegend li.off{opacity:.45}.ovlegend li.off .lg-lab{text-decoration:line-through}
+#lg-head{cursor:grab;user-select:none;touch-action:none}.ovlegend.dragging #lg-head{cursor:grabbing}.ovlegend.dragging{box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.lg-hide{border:0;background:none;padding:0;width:20px;height:20px;border-radius:4px;color:var(--muted);cursor:pointer;display:grid;place-items:center;opacity:0;transition:opacity .12s}
+.ovlegend li:hover .lg-hide,.lg-hide:focus-visible,.ovlegend li.off .lg-hide{opacity:1}.lg-hide:hover{background:rgba(0,0,0,.07);color:var(--ink)}
+.lg-hide svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lg-foot{margin:6px 0 0;font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}.lg-foot button{border:0;background:none;padding:0;color:var(--accent,#0b7bc0);font:inherit;cursor:pointer;text-decoration:underline}
 .lg-sw{width:26px;height:14px;border-radius:3px;border:2px solid transparent;box-sizing:border-box}
 .lg-sw.ln{height:0;border-width:0;border-top-width:3px;border-top-style:solid;border-radius:0}
 .lg-sw.pt{width:10px;height:10px;border-radius:50%;justify-self:center}
@@ -366,7 +372,7 @@ details p,details li{max-width:74ch;font-size:14px}
         <ul id="imp-list" class="implist"></ul>
         <button type="button" class="btn pri" id="imp-go" hidden>Add options</button>
       </div>
-      <div class="panel float ovlegend" id="ovlegend" hidden aria-label="Legend for supporting data"><h3><span>Supporting data</span><button type="button" class="x" id="lg-x" aria-label="Hide legend" title="Hide legend">×</button></h3><ul id="lg-list"></ul><p class="lg-hint">Click a label to rename it.</p></div>
+      <div class="panel float ovlegend" id="ovlegend" hidden aria-label="Legend for supporting data"><h3 id="lg-head" title="Drag to move · double-click to put back"><span>Supporting data</span><button type="button" class="x" id="lg-x" aria-label="Hide legend" title="Hide legend">×</button></h3><ul id="lg-list"></ul><p class="lg-foot" id="lg-foot" hidden></p><p class="lg-hint">Click a label to rename it. Drag the title to move.</p></div>
       <div class="panel float qinfo" id="qinfo" hidden>
         <h3><span id="qtitle"></span><button type="button" class="x" id="q-x" aria-label="Close">×</button></h3>
         <ul id="qlist"></ul>
@@ -2333,16 +2339,24 @@ function legendEntries(){
     return Object.assign(g,{label:labs[g.key]||auto,auto,sub,edited:!!labs[g.key]});})
     .sort((a,b)=>(altKey(a.label)-altKey(b.label))||a.label.localeCompare(b.label));
 }
-let lgSig='';
+let lgSig='',lgManage=false;
 function renderLegend(){
   const box=$('ovlegend');if(!box)return;
   const on=$('l-legend').checked&&ovlVisible().length;if(!on){box.hidden=true;lgSig='';return;}
   if(box.contains(document.activeElement)&&document.activeElement.classList.contains('lg-edit'))return;
-  const E=legendEntries(),sig=JSON.stringify(E.map(e=>[e.key,e.label,e.sub,e.op]));if(sig===lgSig&&!box.hidden)return;lgSig=sig;
+  const E=legendEntries(),sig=JSON.stringify([E.map(e=>[e.key,e.label,e.sub,e.op]),project.legendHidden||{},lgManage,project.legendPos||0,project.id]);if(sig===lgSig&&!box.hidden)return;lgSig=sig;
   if(!E.length){box.hidden=true;return;}
-  $('lg-list').innerHTML=E.map(e=>{const fill=e.fill?`rgba(${e.fill[0]},${e.fill[1]},${e.fill[2]},${Math.min(1,(e.fill[3]??1)*e.op*1.6)})`:'transparent',line=e.line?lgCol(e.line):'transparent';
+  const H=project.legendHidden||{},nHid=E.filter(e=>H[e.key]).length;
+  const foot=$('lg-foot');foot.hidden=!nHid;
+  foot.innerHTML=nHid?`<span>${nHid} hidden</span><button type="button" data-lgm>${lgManage?'Done':'Show hidden'}</button>${lgManage?'<button type="button" data-lgall>Show all</button>':''}`:'';
+  if(!nHid)lgManage=false;
+  const eyeOff='<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-2.8 3.6M6.6 6.6C3.9 8.4 3 12 3 12s3.5 7 9 7a9.6 9.6 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',eyeOn='<svg viewBox="0 0 24 24"><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const shown=E.filter(e=>lgManage||!H[e.key]);
+  if(!shown.length&&!nHid){box.hidden=true;return;}
+  $('lg-list').innerHTML=shown.map(e=>{const off=!!H[e.key];const fill=e.fill?`rgba(${e.fill[0]},${e.fill[1]},${e.fill[2]},${Math.min(1,(e.fill[3]??1)*e.op*1.6)})`:'transparent',line=e.line?lgCol(e.line):'transparent';
     const sw=e.t==='ln'?`<span class="lg-sw ln" style="border-top-color:${line};opacity:${e.op}"></span>`:e.t==='pt'?`<span class="lg-sw pt" style="background:${line};opacity:${e.op}"></span>`:`<span class="lg-sw" style="background:${fill};border-color:${line}"></span>`;
-    return `<li title="${esc([...e.layers].join(', '))} · ${e.n} shape${e.n===1?'':'s'}">${sw}<span class="lg-lab" data-lg="${esc(e.key)}" tabindex="0" role="button" aria-label="Rename ${esc(e.label)}">${esc(e.label)}${e.sub?`<span class="lg-sub">${esc(e.sub)}</span>`:''}</span></li>`;}).join('');
+    return `<li class="${off?'off':''}" title="${esc([...e.layers].join(', '))} · ${e.n} shape${e.n===1?'':'s'}">${sw}<span class="lg-lab" data-lg="${esc(e.key)}" tabindex="0" role="button" aria-label="Rename ${esc(e.label)}">${esc(e.label)}${e.sub?`<span class="lg-sub">${esc(e.sub)}</span>`:''}</span><button type="button" class="lg-hide" data-lgh="${esc(e.key)}" title="${off?'Show in legend':'Hide from legend'}" aria-label="${off?'Show':'Hide'} ${esc(e.label)} in legend">${off?eyeOn:eyeOff}</button></li>`;}).join('');
+  lgPlace();
   box.hidden=false;
 }
 $('lg-list').addEventListener('click',e=>{const l=e.target.closest('[data-lg]');if(!l)return;const key=l.dataset.lg,cur=(project.legendLabels||{})[key]||l.firstChild.textContent;
@@ -2352,6 +2366,19 @@ $('lg-list').addEventListener('click',e=>{const l=e.target.closest('[data-lg]');
   inp.addEventListener('blur',()=>{if(inp.isConnected)done(true);},{once:true});});
 $('lg-list').addEventListener('keydown',e=>{const l=e.target.closest('[data-lg]');if(l&&(e.key==='Enter'||e.key===' ')){e.preventDefault();l.click();}});
 $('lg-x').onclick=()=>{$('l-legend').checked=false;renderLegend();};
+$('lg-list').addEventListener('click',e=>{const b=e.target.closest('[data-lgh]');if(!b)return;e.stopPropagation();const k=b.dataset.lgh;project.legendHidden=project.legendHidden||{};if(project.legendHidden[k])delete project.legendHidden[k];else project.legendHidden[k]=true;save();lgSig='';renderLegend();},true);
+$('lg-foot').addEventListener('click',e=>{if(e.target.closest('[data-lgm]'))lgManage=!lgManage;else if(e.target.closest('[data-lgall]')){project.legendHidden={};lgManage=false;save();}else return;lgSig='';renderLegend();});
+// position: saved per project as a fraction of the map so it survives resizes
+function lgPlace(){const box=$('ovlegend'),pl=box.parentElement,P=project.legendPos;if(!P){box.style.left=box.style.top='';return;}
+  const W=pl.clientWidth,Hh=pl.clientHeight,w=box.offsetWidth,h=box.offsetHeight;
+  box.style.left=Math.max(4,Math.min(W-w-4,P.x*W))+'px';box.style.top=Math.max(4,Math.min(Hh-Math.min(h,40)-4,P.y*Hh))+'px';}
+(function(){const box=$('ovlegend'),hd=$('lg-head');let d=null;
+  hd.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('button'))return;const r=box.getBoundingClientRect();d={dx:e.clientX-r.left,dy:e.clientY-r.top};hd.setPointerCapture(e.pointerId);box.classList.add('dragging');e.preventDefault();});
+  hd.addEventListener('pointermove',e=>{if(!d)return;const pr=box.parentElement.getBoundingClientRect();project.legendPos={x:(e.clientX-pr.left-d.dx)/pr.width,y:(e.clientY-pr.top-d.dy)/pr.height};lgPlace();});
+  const end=()=>{if(!d)return;d=null;box.classList.remove('dragging');save();};
+  hd.addEventListener('pointerup',end);hd.addEventListener('pointercancel',end);
+  hd.addEventListener('dblclick',e=>{if(e.target.closest('button'))return;delete project.legendPos;save();lgPlace();});
+  window.addEventListener('resize',lgPlace);})();
 $('l-legend').addEventListener('change',()=>{lgSig='';renderLegend();});
 $('ovlist').addEventListener('change',e=>{const t=e.target;
   if(t.dataset.ovVis){const m=ovMeta(t.dataset.ovVis);if(m){m.vis=t.checked;save();draw();}}
