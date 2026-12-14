@@ -10,10 +10,15 @@ const PORTAL_CONFIG = {
 // to give it the orange rule; the rest use the neutral rule.
 const ANNOUNCEMENTS = [
   {
+    date: "14 Dec 2026",
+    title: "ENR 5.4 Formatting Tool",
+    body: "The ENR 5.4 Excel formatting tool is now a portal utility: load the NATS AIS obstacle .xls, check the converted rows and save a PDToolkit import CSV.",
+    isLatest: true,
+  },
+  {
     date: "20 Nov 2026",
     title: "Airspace Boundary Description",
     body: "Drop in a boundary shapefile to get its lat/long description in AIP style: straight edges plus arcs with their centre, radius and direction, in whole or decimal seconds.",
-    isLatest: true,
   },
   {
     date: "3 Nov 2026",
