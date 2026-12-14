@@ -103,6 +103,18 @@ td.note1{white-space:normal;max-width:260px;color:var(--muted)}
 .ovf label{display:flex;gap:6px;align-items:center;cursor:pointer}
 .ovf input{width:14px;height:14px;margin:0;accent-color:var(--acc,var(--track))}
 .ovmiss{font-size:12px;color:var(--err)}
+.ovlegend{left:10px;top:52px;width:auto;min-width:170px;max-width:min(300px,calc(100% - 20px));max-height:calc(100% - 120px);overflow:auto;padding:8px 10px 8px;font-size:13px}
+.ovlegend h3{margin:0 0 6px;font:600 12px var(--f-display);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ovlegend ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.ovlegend li{display:grid;grid-template-columns:26px 1fr;gap:8px;align-items:center}
+.lg-sw{width:26px;height:14px;border-radius:3px;border:2px solid transparent;box-sizing:border-box}
+.lg-sw.ln{height:0;border-width:0;border-top-width:3px;border-top-style:solid;border-radius:0}
+.lg-sw.pt{width:10px;height:10px;border-radius:50%;justify-self:center}
+.lg-lab{cursor:text;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.25;border-bottom:1px dashed transparent}
+.lg-lab:hover{border-bottom-color:var(--muted)}
+.lg-sub{display:block;font:400 11px var(--f-mono);color:var(--muted)}
+.lg-edit{font:inherit;padding:2px 4px;width:100%;min-width:0}
+.lg-hint{margin:6px 0 0;font-size:11px;color:var(--muted)}
 .convbox{display:flex;flex-direction:column;gap:8px;border:1px solid var(--grid);border-radius:8px;padding:10px}
 .cvgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .convbox .kv{margin-top:2px}
@@ -320,6 +332,7 @@ details p,details li{max-width:74ch;font-size:14px}
         <div id="laylist"></div>
         <label class="lay"><input type="checkbox" id="l-band" checked><span id="bandtxt">Only airspace at procedure altitudes</span></label>
         <label class="lay"><input type="checkbox" id="l-labels" checked><span>Labels</span></label>
+        <label class="lay"><input type="checkbox" id="l-legend" checked><span>Legend for supporting data</span></label>
         <label class="lay"><input type="checkbox" id="l-status" checked><span>Colour track by compliance</span></label>
         <label class="lay"><input type="checkbox" id="l-cas" checked><span>Check containment in CAS (Class A–E)</span></label>
         <label class="lay"><input type="checkbox" id="l-circles"><span>Turn circles for all waypoints</span></label>
@@ -353,6 +366,7 @@ details p,details li{max-width:74ch;font-size:14px}
         <ul id="imp-list" class="implist"></ul>
         <button type="button" class="btn pri" id="imp-go" hidden>Add options</button>
       </div>
+      <div class="panel float ovlegend" id="ovlegend" hidden aria-label="Legend for supporting data"><h3><span>Supporting data</span><button type="button" class="x" id="lg-x" aria-label="Hide legend" title="Hide legend">×</button></h3><ul id="lg-list"></ul><p class="lg-hint">Click a label to rename it.</p></div>
       <div class="panel float qinfo" id="qinfo" hidden>
         <h3><span id="qtitle"></span><button type="button" class="x" id="q-x" aria-label="Close">×</button></h3>
         <ul id="qlist"></ul>
@@ -1575,6 +1589,7 @@ function draw(){
   const boxes=[[0,0,300,46],[view.w-90,0,90,46],[view.w-170,view.h-90,170,90]];
   if(DATA.air.length){ensureProjected(R.P,o.ref.lat+','+o.ref.lon);drawAirspace(boxes,vb);drawPoints(boxes,vb);}
   if(project.overlays&&project.overlays.length)drawOverlays(boxes,vb);
+  renderLegend();
   // runway reference
   const rt=o.ref.trk, ref={x:0,y:0};
   ctx.strokeStyle=c.muted;ctx.lineWidth=1;ctx.setLineDash([8,6]);
@@ -2218,8 +2233,8 @@ function parseOverlayKML(text,Parser){
   }
   var root=doc.documentElement;walk(root,-1);
   if(feats.some(function(f){return f.f<0;})){folders.push('Not in a folder');var nf=folders.length-1;feats.forEach(function(f){if(f.f<0)f.f=nf;});}
-  var dname=(function(){var d=all('Document')[0];return d?txt(d,'name'):'';})();
-  return {name:dname,folders:folders,features:feats,notes:Object.keys(notes),bb:bb};
+  var dname=(function(){var d=all('Document')[0];return d?txt(d,'name'):'';})(),ddesc=(function(){var d=all('Document')[0];return d?desc(txt(d,'description')):'';})();
+  return {name:dname,desc:ddesc,folders:folders,features:feats,notes:Object.keys(notes),bb:bb};
 }
 
 
@@ -2294,6 +2309,50 @@ function renderOvl(){
       ${fl.length>1?`<ul class="ovf">${fl.map((n,i)=>`<li><label><input type="checkbox" data-ov-f="${m.id}:${i}" ${m.fv&&m.fv[i]===false?'':'checked'}>${esc(n)}</label></li>`).join('')}</ul>`:''}</li>`;}).join('');
 }
 const ovMeta=id=>(project.overlays||[]).find(m=>m.id===id);
+/* ---------- legend for supporting data ---------- */
+// An altitude band in free text: "0–3,000 ft", "3000-6000ft", "FL70 to FL100", "below 3,000 ft", "> 6000 ft"
+const ALT_V='(?:FL\\s?\\d{2,3}|\\d[\\d,]*(?:\\s?(?:ft|feet))?)';
+const ALT_RANGE=new RegExp(ALT_V+'\\s*(?:–|—|-|to)\\s*'+ALT_V+'(?:\\s*(?:ft|feet|AMSL|ALT))*','i'),ALT_ONE=new RegExp('(?:below|under|above|over|less than|more than|<|>|≤|≥)\\s*'+ALT_V+'(?:\\s*(?:ft|feet))?','i');
+function altText(t){t=String(t||'');const m=t.match(ALT_RANGE)||t.match(ALT_ONE);if(!m)return '';const v=m[0].trim();return /ft|feet|FL/i.test(v)?v.replace(/\s*-\s*/,'–').replace(/\s+to\s+/i,'–'):'';}
+function altKey(t){const m=String(t).match(/FL\s?(\d{2,3})|(\d[\d,]*)/i);if(!m)return 1e9;const v=m[1]?+m[1]*100:+m[2].replace(/,/g,'');return /below|under|less|</i.test(t)?v-0.5:v;}
+const lgCol=c=>c?`rgb(${c[0]},${c[1]},${c[2]})`:null;
+function legendEntries(){
+  const groups=new Map();
+  ovlVisible().forEach(m=>{const ent=OVL.get(m.id);if(!ent)return;const base=hexRgb(m.col||'#2a9d5c'),fold=m.folders||[];
+    ent.data.features.forEach(f=>{
+      if(m.fv&&m.fv[f.f]===false)return;const st=f.st||{};
+      const fillC=f.t==='pg'&&st.fill!==false?(st.pc||[base[0],base[1],base[2],.15]):null,lineC=f.t==='pt'?(st.ic||st.lc||base):(st.lc||(f.t==='pg'?(st.outline===false?null:base):base));
+      const keyC=fillC||lineC,key=`${f.t==='pg'?'pg':f.t}|${keyC[0]},${keyC[1]},${keyC[2]}`;
+      let g=groups.get(key);if(!g){g={key,t:f.t,fill:fillC,line:lineC,op:m.op??1,alts:new Set(),names:new Set(),layers:new Set(),n:0};groups.set(key,g);}
+      const a=altText(f.n)||altText(f.d)||altText(fold[f.f])||altText(m.desc)||altText(m.name);
+      if(a)g.alts.add(a);if(f.n)g.names.add(f.n);g.layers.add(m.name);g.n++;});});
+  const labs=project.legendLabels||{};
+  return [...groups.values()].map(g=>{const alts=[...g.alts],names=[...g.names];
+    const auto=alts.length===1?alts[0]:alts.length>1?alts.slice(0,2).join(', ')+(alts.length>2?' …':''):names.length?names.slice(0,2).join(', ')+(names.length>2?' …':''):[...g.layers][0];
+    const sub=alts.length&&names.length===1&&names[0]!==auto?names[0]:'';
+    return Object.assign(g,{label:labs[g.key]||auto,auto,sub,edited:!!labs[g.key]});})
+    .sort((a,b)=>(altKey(a.label)-altKey(b.label))||a.label.localeCompare(b.label));
+}
+let lgSig='';
+function renderLegend(){
+  const box=$('ovlegend');if(!box)return;
+  const on=$('l-legend').checked&&ovlVisible().length;if(!on){box.hidden=true;lgSig='';return;}
+  if(box.contains(document.activeElement)&&document.activeElement.classList.contains('lg-edit'))return;
+  const E=legendEntries(),sig=JSON.stringify(E.map(e=>[e.key,e.label,e.sub,e.op]));if(sig===lgSig&&!box.hidden)return;lgSig=sig;
+  if(!E.length){box.hidden=true;return;}
+  $('lg-list').innerHTML=E.map(e=>{const fill=e.fill?`rgba(${e.fill[0]},${e.fill[1]},${e.fill[2]},${Math.min(1,(e.fill[3]??1)*e.op*1.6)})`:'transparent',line=e.line?lgCol(e.line):'transparent';
+    const sw=e.t==='ln'?`<span class="lg-sw ln" style="border-top-color:${line};opacity:${e.op}"></span>`:e.t==='pt'?`<span class="lg-sw pt" style="background:${line};opacity:${e.op}"></span>`:`<span class="lg-sw" style="background:${fill};border-color:${line}"></span>`;
+    return `<li title="${esc([...e.layers].join(', '))} · ${e.n} shape${e.n===1?'':'s'}">${sw}<span class="lg-lab" data-lg="${esc(e.key)}" tabindex="0" role="button" aria-label="Rename ${esc(e.label)}">${esc(e.label)}${e.sub?`<span class="lg-sub">${esc(e.sub)}</span>`:''}</span></li>`;}).join('');
+  box.hidden=false;
+}
+$('lg-list').addEventListener('click',e=>{const l=e.target.closest('[data-lg]');if(!l)return;const key=l.dataset.lg,cur=(project.legendLabels||{})[key]||l.firstChild.textContent;
+  const inp=document.createElement('input');inp.type='text';inp.className='lg-edit';inp.value=cur;inp.setAttribute('aria-label','Legend label');l.replaceWith(inp);inp.focus();inp.select();
+  const done=keep=>{if(keep){const v=inp.value.trim();project.legendLabels=project.legendLabels||{};if(v)project.legendLabels[key]=v;else delete project.legendLabels[key];save();}lgSig='';inp.blur();renderLegend();};
+  inp.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done(true);}else if(ev.key==='Escape'){ev.preventDefault();done(false);}});
+  inp.addEventListener('blur',()=>{if(inp.isConnected)done(true);},{once:true});});
+$('lg-list').addEventListener('keydown',e=>{const l=e.target.closest('[data-lg]');if(l&&(e.key==='Enter'||e.key===' ')){e.preventDefault();l.click();}});
+$('lg-x').onclick=()=>{$('l-legend').checked=false;renderLegend();};
+$('l-legend').addEventListener('change',()=>{lgSig='';renderLegend();});
 $('ovlist').addEventListener('change',e=>{const t=e.target;
   if(t.dataset.ovVis){const m=ovMeta(t.dataset.ovVis);if(m){m.vis=t.checked;save();draw();}}
   else if(t.dataset.ovF){const [id,i]=t.dataset.ovF.split(':'),m=ovMeta(id);if(m){m.fv=m.fv||{};m.fv[i]=t.checked;save();draw();}}
@@ -2316,7 +2375,7 @@ $('ovfile').addEventListener('change',async e=>{
       const fc=d.features.map(x=>x.st&&(x.st.lc||x.st.pc||x.st.ic)).find(Boolean),n=(project.overlays||[]).length;
       const col=fc?'#'+[fc[0],fc[1],fc[2]].map(v=>v.toString(16).padStart(2,'0')).join(''):OVPAL[n%OVPAL.length];
       const data={features:d.features,folders:d.folders};OVL.set(id,{data});const kept=await idbPut(id,data);
-      project.overlays=project.overlays||[];project.overlays.push({id,name:d.name||f.name.replace(/\.(kml|kmz|zip)$/i,''),file:f.name,vis:true,op:1,col,counts,folders:d.folders,fv:{}});
+      project.overlays=project.overlays||[];project.overlays.push({id,name:d.name||f.name.replace(/\.(kml|kmz|zip)$/i,''),file:f.name,desc:d.desc||'',vis:true,op:1,col,counts,folders:d.folders,fv:{}});
       added++;
       const ctr=R.P.f((d.bb[0]+d.bb[2])/2,(d.bb[1]+d.bb[3])/2),far=Math.hypot(ctr.x,ctr.y);
       msgs.push(`${f.name}: ${d.features.length.toLocaleString('en-GB')} features${far>60?`, about ${Math.round(far)} NM from the procedure (use ⤢ to zoom to it)`:''}${kept?'':', kept for this session only (browser storage is unavailable)'}.`+(d.notes.length?' '+d.notes.join(' '):''));
