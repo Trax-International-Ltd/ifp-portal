@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#002039">
-<title>ENR 5.4 Formatting Tool</title>
+<title>Obstacle Dataset Formatter</title>
 <!--
-  ENR 5.4 Formatting Tool (IDL-011-SFT-001) - HTML version of the V2.0 Excel tool.
-  Converts the NATS AIS ENR 5.4 obstacle dataset (.xls) into the CSV imported by PD Toolkit.
-  Replicates the ImportSource / ProcessSource / ExportAsCSV macros.
-  Uses SheetJS Community Edition 0.18.5 (Apache-2.0), embedded below, to read .xls files.
+  Obstacle Dataset Formatter - converts UK obstacle datasets into the PD Toolkit import CSV:
+    * NATS AIS ENR 5.4 en-route dataset (.xls)  - replaces ENR 5.4 Formatting Tool V2.0 (IDL-011-SFT-001)
+    * Aerodrome obstacle datasets (e.g. EG_EGLL_..._OBS_DS_AREA_MULTI_FULL_*.CSV)
+  Output columns: Identifier, Description, Latitude, Longitude, Elevation, ElevationUnits, Radius, RadiusUnits
+  Uses SheetJS Community Edition 0.18.5 (Apache-2.0), embedded below, to read .xls/.xlsx files.
 -->
 <style>
 
@@ -55,14 +56,15 @@ h1{font-size:22px;line-height:1.15;letter-spacing:-.01em;color:var(--ifp-navy)}
 h2{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--ifp-n500);font-weight:600}
 .mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;border-bottom:1px solid var(--line);padding-bottom:14px}
-header.top p{margin:4px 0 0;color:var(--muted);max-width:70ch}
+header.top p{margin:4px 0 0;color:var(--muted);max-width:76ch}
 .tag{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
-.grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px;align-items:start}
+.grid{display:grid;grid-template-columns:350px minmax(0,1fr);gap:18px;align-items:start}
 @media (max-width:900px){.grid{grid-template-columns:1fr}}
 .panel{background:var(--surface);border:0;box-shadow:var(--ifp-card);border-radius:8px}
 .side{display:flex;flex-direction:column}
 .side section{padding:16px;display:flex;flex-direction:column;gap:12px}
 .side section + section{border-top:1px solid var(--line)}
+.sec-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 /* file slot */
 .slot{position:relative;border:1px dashed var(--ifp-line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px;cursor:pointer;background:var(--ground);transition:border-color .15s,background .15s}
 .slot:hover,.slot.over{border-color:var(--ifp-accent);background:var(--ifp-accent-800)}
@@ -72,24 +74,42 @@ header.top p{margin:4px 0 0;color:var(--muted);max-width:70ch}
 .slot .fname{font-family:var(--f-mono);font-size:12px;word-break:break-all}
 .slot .meta{font-size:12px;color:var(--muted)}
 .slot input{position:absolute;width:1px;height:1px;opacity:0}
+.fmt{display:inline-block;font-family:var(--f-mono);font-size:11px;padding:2px 7px;border-radius:999px;background:var(--ifp-accent-800);color:var(--ifp-accent-400);font-weight:600}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
 .row{display:flex;gap:10px;align-items:center}
-input[type=number],input[type=text],select{font:inherit;color:var(--ink);background:var(--ifp-field);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
-input[type=number]:hover,input[type=text]:hover,select:hover{border-color:var(--ifp-line)}
+.row > label.f{flex:1;min-width:0}
+input[type=number],input[type=text],input[type=search],select{font:inherit;color:var(--ink);background:var(--ifp-field);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
+input[type=number]:hover,input[type=text]:hover,input[type=search]:hover,select:hover{border-color:var(--ifp-line)}
 input[type=number]{width:84px;font-family:var(--f-mono)}
-input[type=text]{width:100%;font-family:var(--f-mono);font-size:12.5px}
+input[type=text],input[type=search]{width:100%}
+#outname{font-family:var(--f-mono);font-size:12.5px}
 select{width:100%}
 input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .unit{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--ink);cursor:pointer}
+.check input{margin-top:3px;accent-color:var(--ifp-accent)}
+.checks{display:flex;flex-wrap:wrap;gap:6px 16px}
 .hint{font-size:12px;color:var(--muted);margin:0}
 button{font:inherit;cursor:pointer}
 .btn{background:var(--ifp-accent);color:#fff;border:1px solid var(--ifp-accent);border-radius:8px;padding:9px 14px;font-weight:600;font-family:var(--f-head);font-size:14px}
 .btn:hover{background:var(--ifp-accent-400);border-color:var(--ifp-accent-400)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
+.link{background:none;border:0;padding:0;color:var(--ifp-accent);font-size:12px;font-weight:500}
+.link:hover{text-decoration:underline}
+.link:disabled{color:var(--muted);cursor:not-allowed;text-decoration:none}
 .status{font-size:12.5px;min-height:1.2em;margin:0}
+.status:empty{display:none}
 .status.ok{color:var(--ifp-ok)}
 .status.bad{color:var(--ifp-err)}
 .status.warn{color:var(--ifp-warn)}
+/* type list */
+.types{border:1px solid var(--line);border-radius:8px;max-height:220px;overflow:auto;padding:4px 0;background:var(--surface)}
+.types label{display:flex;align-items:center;gap:8px;padding:3px 10px;font-size:12.5px;cursor:pointer}
+.types label:hover{background:var(--ifp-accent-900)}
+.types input{accent-color:var(--ifp-accent);margin:0}
+.types .tn{flex:1;font-family:var(--f-mono);font-size:12px;word-break:break-all}
+.types .tc{font-family:var(--f-mono);font-size:11.5px;color:var(--muted)}
+.types .empty-t{padding:8px 10px;font-size:12px;color:var(--muted)}
 /* results */
 .main{display:flex;flex-direction:column;gap:18px;min-width:0}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:0}
@@ -99,6 +119,7 @@ button{font:inherit;cursor:pointer}
 @media (max-width:700px){.stat{border-bottom:1px solid var(--line)}}
 .stat .k{font-size:12px;color:var(--muted)}
 .stat .v{font-family:var(--f-mono);font-size:22px;font-weight:500;color:var(--ifp-navy);font-variant-numeric:tabular-nums}
+.stat.hl .v{color:var(--ifp-accent)}
 .stat.bad .v{color:var(--ifp-err)}
 .card{padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
@@ -106,33 +127,35 @@ button{font:inherit;cursor:pointer}
 .note.ok{background:var(--ifp-ok-bg);color:var(--ifp-ok)}
 .note.warn{background:var(--ifp-warn-bg);color:var(--ifp-warn)}
 .note.bad{background:var(--ifp-err-bg);color:var(--ifp-err)}
-.note ul{margin:6px 0 0;padding-left:18px;max-height:160px;overflow:auto;font-family:var(--f-mono);font-size:12px}
-.tablewrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.note ul{margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto;font-family:var(--f-mono);font-size:12px}
+.tablewrap{overflow:auto;max-height:600px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 table{border-collapse:collapse;width:100%;font-size:12.5px}
 th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{position:sticky;top:0;background:var(--sunk);font-weight:600;color:var(--ifp-n500);font-size:11px;text-transform:uppercase;letter-spacing:.08em;z-index:1}
 td.num,td.id{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 td.num{text-align:right}
+td.fb{color:var(--ifp-warn)}
 tbody tr:hover td{background:var(--ifp-accent-900)}
+mark{background:#fff1b8;color:inherit;border-radius:2px;padding:0 1px}
 .empty{display:flex;align-items:center;justify-content:center;text-align:center;padding:60px 24px;color:var(--muted)}
-.empty div{max-width:46ch}
+.empty div{max-width:50ch}
 .empty strong{display:block;font-family:var(--f-head);font-size:17px;font-weight:600;color:var(--ifp-navy);margin-bottom:6px}
-.cols{font-family:var(--f-mono);font-size:11.5px;color:var(--muted);word-break:break-word}
+.cols{font-family:var(--f-mono);font-size:11.5px;color:var(--muted);word-break:break-word;margin:0}
 </style>
 </head>
 <body>
 <div class="ifp-bar" style="margin-inline:-16px">
   <a class="ifp-home" href="../index.html"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z"/></svg>IFP Portal</a>
   <span class="ifp-sep">/</span>
-  <span class="ifp-here">ENR 5.4 Formatting Tool</span>
+  <span class="ifp-here">Obstacle Dataset Formatter</span>
   <span class="ifp-kind">Utility</span>
 </div>
 
 <div class="wrap">
   <header class="top">
     <div>
-      <h1>ENR 5.4 Formatting Tool</h1>
-      <p>Convert the NATS AIS ENR 5.4 obstacle dataset (.xls) into a CSV for PD Toolkit import: decimal-degree positions, elevation in metres and a fixed obstacle radius.</p>
+      <h1>Obstacle Dataset Formatter</h1>
+      <p>Convert a NATS AIS ENR 5.4 dataset (.xls) or an aerodrome obstacle dataset (.csv) into a PD Toolkit import CSV, filtered down to the obstacles you need.</p>
     </div>
     <span class="tag">All processing runs in your browser. No data leaves this page.</span>
   </header>
@@ -142,23 +165,67 @@ tbody tr:hover td{background:var(--ifp-accent-900)}
       <section>
         <h2>Source</h2>
         <label class="slot" id="slot" for="file">
-          <span class="kind">ENR 5.4 dataset <span class="unit">.xls</span></span>
-          <span class="fname" id="fname">Drop or choose the NATS AIS obstacle file</span>
-          <span class="meta" id="fmeta">e.g. EG_OBS_DS_AREA1_FULL_YYYYMMDD.xls</span>
-          <input type="file" id="file" accept=".xls,.xlsx">
+          <span class="kind">Obstacle dataset <span class="unit">.xls / .csv</span></span>
+          <span class="fname" id="fname">Drop or choose an ENR 5.4 or aerodrome file</span>
+          <span class="meta" id="fmeta">e.g. EG_OBS_DS_AREA1_FULL_….xls or EG_EGLL_…_OBS_DS_AREA_MULTI_FULL_….CSV</span>
+          <input type="file" id="file" accept=".xls,.xlsx,.csv,.txt">
+        </label>
+        <div class="row" id="fmtRow" hidden><span class="fmt" id="fmtTag"></span></div>
+        <label class="f" id="sheetWrap" hidden>Worksheet
+          <select id="sheet"></select>
         </label>
         <p class="status" id="loadmsg"></p>
       </section>
 
-      <section>
-        <h2>Options</h2>
-        <label class="f">Worksheet
-          <select id="sheet" disabled><option>All</option></select>
+      <section id="filterSec">
+        <div class="sec-head"><h2>Filter</h2><button class="link" id="clearFilters" disabled>Clear filters</button></div>
+        <label class="f">Keywords <span class="hint" style="display:inline">(comma-separated, e.g. TEMP, CRANE)</span>
+          <input type="search" id="kw" placeholder="Search identifier and description" disabled>
         </label>
-        <label class="f">Obstacle radius
+        <div class="row">
+          <label class="f">Rows matching
+            <select id="kwMode" disabled><option value="keep">Keep only these</option><option value="drop">Remove these</option></select>
+          </label>
+          <label class="f">Search in
+            <select id="kwField" disabled>
+              <option value="iddesc">ID + description</option>
+              <option value="id">Identifier</option>
+              <option value="desc">Description</option>
+              <option value="any">Any column</option>
+            </select>
+          </label>
+        </div>
+        <div class="f">
+          <div class="sec-head"><span style="font-size:12.5px;color:var(--muted)">Obstacle types</span>
+            <span><button class="link" id="tAll" disabled>All</button> &middot; <button class="link" id="tNone" disabled>None</button></span></div>
+          <div class="types" id="types"><div class="empty-t">Load a dataset to list its types.</div></div>
+        </div>
+        <label class="f">Minimum height above ground
+          <span class="row"><input type="number" id="minAgl" min="0" step="any" placeholder="–" disabled><span class="unit">ft AGL</span></span>
+        </label>
+        <div class="f" id="areaWrap" hidden>
+          <span style="font-size:12.5px;color:var(--muted)">Only obstacles in <span class="hint" style="display:inline">(none ticked = all)</span></span>
+          <div class="checks" id="areas"></div>
+        </div>
+        <p class="hint" id="aglHint">Rows with no height AGL are kept by the height filter.</p>
+      </section>
+
+      <section>
+        <h2>Radius &amp; elevation</h2>
+        <label class="f" id="radModeWrap" hidden>Obstacle radius from
+          <select id="radMode">
+            <option value="fixed">Fixed value</option>
+            <option value="extent">Horizontal extent</option>
+            <option value="half">Horizontal extent ÷ 2</option>
+          </select>
+        </label>
+        <label class="f"><span id="radLabel">Obstacle radius</span>
           <span class="row"><input type="number" id="radius" value="50" min="0" step="any"><span class="unit">m</span></span>
         </label>
-        <p class="hint">"All" holds the full dataset. Changed, New and Deleted can be exported on their own.</p>
+        <div id="accWrap" hidden style="display:flex;flex-direction:column;gap:8px">
+          <label class="check"><input type="checkbox" id="addHacc">Add horizontal accuracy to radius</label>
+          <label class="check"><input type="checkbox" id="addVacc">Add vertical accuracy to elevation</label>
+        </div>
       </section>
 
       <section>
@@ -174,10 +241,10 @@ tbody tr:hover td{background:var(--ifp-accent-900)}
 
     <div class="main">
       <div class="panel stats">
-        <div class="stat"><span class="k">Rows in sheet</span><span class="v" id="sRows">&ndash;</span></div>
-        <div class="stat"><span class="k">Formatted</span><span class="v" id="sOk">&ndash;</span></div>
-        <div class="stat" id="sBadWrap"><span class="k">Skipped</span><span class="v" id="sBad">&ndash;</span></div>
-        <div class="stat"><span class="k">Radius</span><span class="v" id="sRad">50 m</span></div>
+        <div class="stat"><span class="k">Rows in source</span><span class="v" id="sRows">&ndash;</span></div>
+        <div class="stat" id="sBadWrap"><span class="k">Unreadable</span><span class="v" id="sBad">&ndash;</span></div>
+        <div class="stat"><span class="k">Removed by filters</span><span class="v" id="sFilt">&ndash;</span></div>
+        <div class="stat hl"><span class="k">To export</span><span class="v" id="sOut">&ndash;</span></div>
       </div>
 
       <div class="panel card">
@@ -186,7 +253,7 @@ tbody tr:hover td{background:var(--ifp-accent-900)}
           <span class="hint" id="previewhint"></span>
         </div>
         <div id="procmsg"></div>
-        <div class="empty" id="empty"><div><strong>No dataset loaded</strong>Choose an ENR 5.4 .xls file on the left. The formatted rows will appear here for checking before you save.</div></div>
+        <div class="empty" id="empty"><div><strong>No dataset loaded</strong>Choose an ENR 5.4 .xls or an aerodrome obstacle .csv on the left. The format is detected from the column headers. Formatted rows appear here for checking before you save.</div></div>
         <div class="tablewrap" id="tablewrap" hidden><table id="preview"></table></div>
       </div>
     </div>
@@ -221,80 +288,179 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   'use strict';
   var FT_TO_M = 0.3048;
   var HEADERS = ['Identifier','Description','Latitude','Longitude','Elevation','ElevationUnits','Radius','RadiusUnits'];
-  var PREVIEW_ROWS = 200;
+  var PREVIEW_ROWS = 250;
+  var AREA_COLS = ['AREA2','AREA3','AREA4','OLS'];
+  // ENR 5.4 "Key" sheet obstacle type codes
+  var ENR_CODES = ['BLDG','BRDG','CHIM','COOL','CRN','FLR','MET','MINE','MISC','MONT','OBST','OIL','OPH','PFS','PGL','PLT','POW','PPL','PPP','PYL','RTM','TURB-OFF','TURB-ON','WASTE'];
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { wb: null, fileName: '', rows: [], issues: [], total: 0 };
+  var state = { fileName: '', tables: {}, format: null, recs: [], issues: [], out: [], typeOn: {} };
 
   // ---------- helpers ----------
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function clean(v) { return v == null ? '' : String(v).replace(/\r/g, ''); }
+  function num(s) { s = clean(s).trim(); if (s === '') return null; var v = Number(s); return isFinite(v) ? v : null; }
   // Excel writes numbers to CSV with up to 15 significant digits
   function fmtNum(n) { return String(parseFloat(n.toPrecision(15))); }
   function csvField(v) { var s = String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
 
-  // DDMMSS.ssN -> decimal degrees (S negative)
-  function parseLat(s) {
-    var m = /^(\d{2})(\d{2})(\d{2}(?:\.\d+)?)([NS])$/.exec(s);
+  function parseLat(s) {   // DDMMSS[.s]N
+    var m = /^(\d{2})(\d{2})(\d{2}(?:\.\d+)?)([NS])$/.exec(clean(s).trim());
     if (!m) return null;
     var v = +m[1] + m[2] / 60 + m[3] / 3600;
     return m[4] === 'S' ? -v : v;
   }
-  // DDDMMSS.ssE -> decimal degrees (W negative)
-  function parseLon(s) {
-    var m = /^(\d{3})(\d{2})(\d{2}(?:\.\d+)?)([EW])$/.exec(s);
+  function parseLon(s) {   // DDDMMSS[.s]E
+    var m = /^(\d{3})(\d{2})(\d{2}(?:\.\d+)?)([EW])$/.exec(clean(s).trim());
     if (!m) return null;
     var v = +m[1] + m[2] / 60 + m[3] / 3600;
     return m[4] === 'W' ? -v : v;
   }
-  // "404 FT" -> metres
-  function parseElev(s) {
-    var m = /^(-?\d+(?:\.\d+)?)\s*(FT|M)?$/i.exec(s);
+  function parseFtText(s) { // "404 FT" / "123 M" -> feet
+    var m = /^(-?\d+(?:\.\d+)?)\s*(FT|M)?$/i.exec(clean(s).trim());
     if (!m) return null;
-    return (m[2] || 'FT').toUpperCase() === 'M' ? +m[1] : m[1] * FT_TO_M;
-  }
-  function findCol(header, re, fallback) {
-    for (var i = 0; i < header.length; i++) if (re.test(clean(header[i]))) return i;
-    return fallback;
+    return (m[2] || 'FT').toUpperCase() === 'M' ? m[1] / FT_TO_M : +m[1];
   }
 
-  // ---------- processing (mirrors ProcessSource macro) ----------
-  function processSheet(ws) {
-    var data = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
-    var header = data[0] || [];
-    var cId   = findCol(header, /designation|identif/i, 0);
-    var cType = findCol(header, /obstacle type/i, 1);
-    var cPos  = findCol(header, /position/i, 2);
-    var cElev = findCol(header, /elevation/i, 3);
+  // RFC 4180 CSV parser
+  function parseCsv(text) {
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    var rows = [], row = [], f = '', q = false, i = 0, c, n = text.length;
+    for (; i < n; i++) {
+      c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+        else f += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(f); f = ''; rows.push(row); row = [];
+      } else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (x) { return x !== ''; }); });
+  }
 
-    var rows = [], issues = [], total = 0;
-    for (var r = 1; r < data.length; r++) {
-      var row = data[r];
-      var id = clean(row[cId]).trim();
+  function colIndex(header, re) {
+    for (var i = 0; i < header.length; i++) if (re.test(clean(header[i]).trim())) return i;
+    return -1;
+  }
+  function detect(table) {
+    var h = (table[0] || []).map(function (x) { return clean(x).trim().toUpperCase(); });
+    if (colIndex(h, /^IDENTIFICATION$/) >= 0 && colIndex(h, /^ORTHOMETRIC HEIGHT/) >= 0) return 'aerodrome';
+    if (colIndex(h, /DESIGNATION/) >= 0 && colIndex(h, /POSITION/) >= 0) return 'enr';
+    return null;
+  }
+
+  // ---------- readers: produce normalised records ----------
+  // rec: { id, desc, type, lat, lon, elevFt, aglFt, ext, hacc, vacc, areas{}, raw[] }
+  function readEnr(t) {
+    var h = t[0];
+    var cId = colIndex(h, /designation|identif/i), cType = colIndex(h, /obstacle type/i),
+        cPos = colIndex(h, /position/i), cElev = colIndex(h, /^elevation/i), cHt = colIndex(h, /^height/i);
+    var recs = [], issues = [];
+    for (var r = 1; r < t.length; r++) {
+      var row = t[r], id = clean(row[cId]).trim();
       if (!id) continue;
-      total++;
-      var desc = clean(row[cType]).split('\n')[0].trim();   // line 1 = description, line 2 = Single/Multi
+      var desc = clean(row[cType]).split('\n')[0].trim();        // line 1 description, line 2 Single/Multi
+      var first = desc.split(/\s+/)[0] || '';
+      var type = ENR_CODES.indexOf(first.toUpperCase()) >= 0 ? first.toUpperCase() : (first ? 'OTHER (' + first + ')' : '(blank)');
       var pos = clean(row[cPos]).split(/[\n;\s]+/).filter(Boolean);
-      var lat = parseLat(pos[0] || ''), lon = parseLon(pos[1] || '');
-      var elevRaw = clean(row[cElev]).trim(), elev = parseElev(elevRaw);
-
+      var lat = parseLat(pos[0]), lon = parseLon(pos[1]), elev = parseFtText(row[cElev]);
       var probs = [];
       if (lat === null) probs.push('latitude "' + (pos[0] || '') + '"');
       if (lon === null) probs.push('longitude "' + (pos[1] || '') + '"');
-      if (elev === null) probs.push('elevation "' + elevRaw + '"');
+      if (elev === null) probs.push('elevation "' + clean(row[cElev]).trim() + '"');
       if (probs.length) { issues.push('Row ' + (r + 1) + ' (' + id + '): could not read ' + probs.join(', ')); continue; }
-      rows.push({ id: id, desc: desc, lat: lat, lon: lon, elev: elev });
+      recs.push({ id: id, desc: desc, type: type, lat: lat, lon: lon, elevFt: elev,
+        aglFt: cHt >= 0 ? parseFtText(row[cHt]) : null, ext: null, hacc: null, vacc: null, areas: {}, raw: row });
     }
-    return { rows: rows, issues: issues, total: total };
+    return { recs: recs, issues: issues };
   }
 
-  function radius() { var v = parseFloat($('radius').value); return isFinite(v) && v >= 0 ? v : 50; }
+  function readAerodrome(t) {
+    var h = t[0].map(function (x) { return clean(x).trim().toUpperCase(); });
+    var c = {
+      id: colIndex(h, /^IDENTIFICATION$/), type: colIndex(h, /^TYPE OF FEATURE/), lat: colIndex(h, /^LATITUDE/), lon: colIndex(h, /^LONGITUDE/),
+      elev: colIndex(h, /^ORTHOMETRIC HEIGHT/), agl: colIndex(h, /^HEIGHT ABOVE GROUND/), ext: colIndex(h, /^HORIZONTAL EXTENT/),
+      hacc: colIndex(h, /^HORIZONTAL ACCURACY/), vacc: colIndex(h, /^VERTICAL ACCURACY/)
+    };
+    var elevInM = /\(M\)/.test(h[c.elev] || ''), aglInM = /\(M\)/.test(h[c.agl] || '');
+    var areaIdx = {};
+    AREA_COLS.forEach(function (a) { var i = h.indexOf(a); if (i >= 0) areaIdx[a] = i; });
+    var recs = [], issues = [];
+    for (var r = 1; r < t.length; r++) {
+      var row = t[r], id = clean(row[c.id]).trim();
+      if (!id) continue;
+      var desc = clean(row[c.type]).trim();
+      var lat = parseLat(row[c.lat]), lon = parseLon(row[c.lon]), elev = num(row[c.elev]);
+      var probs = [];
+      if (lat === null) probs.push('latitude "' + clean(row[c.lat]) + '"');
+      if (lon === null) probs.push('longitude "' + clean(row[c.lon]) + '"');
+      if (elev === null) probs.push('elevation "' + clean(row[c.elev]) + '"');
+      if (probs.length) { issues.push('Row ' + (r + 1) + ' (' + id + '): could not read ' + probs.join(', ')); continue; }
+      var agl = c.agl >= 0 ? num(row[c.agl]) : null;
+      var areas = {};
+      Object.keys(areaIdx).forEach(function (a) { areas[a] = /^Y/i.test(clean(row[areaIdx[a]]).trim()); });
+      recs.push({ id: id, desc: desc, type: desc || '(blank)', lat: lat, lon: lon,
+        elevFt: elevInM ? elev / FT_TO_M : elev, aglFt: agl === null ? null : (aglInM ? agl / FT_TO_M : agl),
+        ext: c.ext >= 0 ? num(row[c.ext]) : null, hacc: c.hacc >= 0 ? num(row[c.hacc]) : null,
+        vacc: c.vacc >= 0 ? num(row[c.vacc]) : null, areas: areas, raw: row });
+    }
+    return { recs: recs, issues: issues, areaCols: Object.keys(areaIdx) };
+  }
+
+  // ---------- filtering + output ----------
+  function keywords() { return $('kw').value.split(',').map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean); }
+
+  function haystack(rec, field) {
+    if (field === 'id') return rec.id.toUpperCase();
+    if (field === 'desc') return rec.desc.toUpperCase();
+    if (field === 'any') return rec.raw.map(clean).join('\u0001').toUpperCase();
+    return (rec.id + '\u0001' + rec.desc).toUpperCase();
+  }
+
+  function radiusFor(rec) {
+    var fixed = parseFloat($('radius').value); if (!isFinite(fixed) || fixed < 0) fixed = 0;
+    var mode = state.format === 'aerodrome' ? $('radMode').value : 'fixed';
+    var r = fixed, fallback = false;
+    if (mode !== 'fixed') {
+      if (rec.ext !== null && rec.ext > 0) r = mode === 'half' ? rec.ext / 2 : rec.ext;
+      else fallback = true;
+    }
+    if (state.format === 'aerodrome' && $('addHacc').checked && rec.hacc !== null) r += rec.hacc;
+    return { r: r, fallback: fallback };
+  }
+  function elevM(rec) {
+    var e = rec.elevFt * FT_TO_M;
+    if (state.format === 'aerodrome' && $('addVacc').checked && rec.vacc !== null) e += rec.vacc;
+    return e;
+  }
+
+  function applyFilters() {
+    var kws = keywords(), mode = $('kwMode').value, field = $('kwField').value;
+    var minAgl = parseFloat($('minAgl').value), useAgl = isFinite(minAgl);
+    var areasOn = Array.prototype.filter.call(document.querySelectorAll('#areas input'), function (x) { return x.checked; })
+      .map(function (x) { return x.value; });
+    state.out = state.recs.filter(function (rec) {
+      if (!state.typeOn[rec.type]) return false;
+      if (kws.length) {
+        var hs = haystack(rec, field), hit = kws.some(function (k) { return hs.indexOf(k) >= 0; });
+        if (mode === 'keep' ? !hit : hit) return false;
+      }
+      if (useAgl && rec.aglFt !== null && rec.aglFt < minAgl) return false;
+      if (areasOn.length && !areasOn.some(function (a) { return rec.areas[a]; })) return false;
+      return true;
+    });
+    $('clearFilters').disabled = !(kws.length || useAgl || areasOn.length || Object.keys(state.typeOn).some(function (k) { return !state.typeOn[k]; }));
+    render();
+  }
 
   function buildCsv() {
-    var rad = fmtNum(radius());
     var lines = [HEADERS.join(',')];
-    state.rows.forEach(function (o) {
-      lines.push([csvField(o.id), csvField(o.desc), fmtNum(o.lat), fmtNum(o.lon), fmtNum(o.elev), 'm', rad, 'm'].join(','));
+    state.out.forEach(function (o) {
+      lines.push([csvField(o.id), csvField(o.desc), fmtNum(o.lat), fmtNum(o.lon), fmtNum(elevM(o)), 'm', fmtNum(radiusFor(o).r), 'm'].join(','));
     });
     return lines.join('\r\n') + '\r\n';
   }
@@ -302,108 +468,186 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   // ---------- UI ----------
   function status(id, kind, text) { var el = $(id); el.className = 'status' + (kind ? ' ' + kind : ''); el.textContent = text || ''; }
 
+  function highlight(text, isField) {
+    var kws = keywords(), field = $('kwField').value;
+    var s = esc(text);
+    if (!kws.length || !isField(field)) return s;
+    var re = new RegExp('(' + kws.map(function (k) { return esc(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'gi');
+    return s.replace(re, '<mark>$1</mark>');
+  }
+
   function render() {
-    var rows = state.rows, issues = state.issues, rad = fmtNum(radius());
-    $('sRows').textContent = state.total.toLocaleString();
-    $('sOk').textContent = rows.length.toLocaleString();
+    var out = state.out, recs = state.recs, issues = state.issues;
+    $('sRows').textContent = (recs.length + issues.length).toLocaleString();
     $('sBad').textContent = issues.length.toLocaleString();
     $('sBadWrap').classList.toggle('bad', issues.length > 0);
-    $('sRad').textContent = rad + ' m';
-    $('download').disabled = !rows.length;
+    $('sFilt').textContent = (recs.length - out.length).toLocaleString();
+    $('sOut').textContent = out.length.toLocaleString();
+    $('download').disabled = !out.length;
 
-    var pm = $('procmsg');
-    if (!state.total) pm.innerHTML = '<div class="note bad">No obstacle rows found on this worksheet.</div>';
-    else if (issues.length) pm.innerHTML = '<div class="note warn">' + issues.length + ' row(s) could not be converted and are left out of the export:<ul>' +
+    var notes = '';
+    if (!recs.length && !issues.length) notes += '<div class="note bad">No obstacle rows found.</div>';
+    if (issues.length) notes += '<div class="note warn">' + issues.length + ' row(s) could not be read and are left out of the export:<ul>' +
       issues.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul></div>';
-    else pm.innerHTML = '';
+    var fbCount = 0;
+    if (state.format === 'aerodrome' && $('radMode').value !== 'fixed') out.forEach(function (o) { if (radiusFor(o).fallback) fbCount++; });
+    if (fbCount) notes += '<div class="note warn">' + fbCount.toLocaleString() + ' obstacle(s) have no horizontal extent, so they use the fixed radius of ' +
+      esc(fmtNum(parseFloat($('radius').value) || 0)) + ' m (highlighted in the Radius column).</div>';
+    $('procmsg').innerHTML = notes;
 
     $('empty').hidden = true; $('tablewrap').hidden = false;
+    var isIdF = function (f) { return f === 'id' || f === 'iddesc' || f === 'any'; };
+    var isDescF = function (f) { return f === 'desc' || f === 'iddesc' || f === 'any'; };
     var h = '<thead><tr>' + HEADERS.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>';
-    rows.slice(0, PREVIEW_ROWS).forEach(function (o) {
-      h += '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(o.desc) + '</td><td class="num">' + o.lat.toFixed(6) +
-        '</td><td class="num">' + o.lon.toFixed(6) + '</td><td class="num">' + o.elev.toFixed(2) +
-        '</td><td>m</td><td class="num">' + rad + '</td><td>m</td></tr>';
+    out.slice(0, PREVIEW_ROWS).forEach(function (o) {
+      var rad = radiusFor(o);
+      h += '<tr><td class="id">' + highlight(o.id, isIdF) + '</td><td>' + highlight(o.desc, isDescF) + '</td><td class="num">' + o.lat.toFixed(6) +
+        '</td><td class="num">' + o.lon.toFixed(6) + '</td><td class="num">' + elevM(o).toFixed(2) +
+        '</td><td>m</td><td class="num' + (rad.fallback ? ' fb' : '') + '">' + fmtNum(+rad.r.toFixed(2)) + '</td><td>m</td></tr>';
     });
+    if (!out.length) h += '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:28px">No obstacles match the current filters.</td></tr>';
     $('preview').innerHTML = h + '</tbody>';
-    $('previewhint').textContent = rows.length > PREVIEW_ROWS
-      ? 'First ' + PREVIEW_ROWS + ' of ' + rows.length.toLocaleString() + ' rows · rounded for display, full precision in the CSV'
+    $('previewhint').textContent = out.length > PREVIEW_ROWS
+      ? 'First ' + PREVIEW_ROWS + ' of ' + out.length.toLocaleString() + ' rows · rounded for display, full precision in the CSV'
       : 'Rounded for display, full precision in the CSV';
   }
 
-  function runSheet() {
-    var res = processSheet(state.wb.Sheets[$('sheet').value]);
-    state.rows = res.rows; state.issues = res.issues; state.total = res.total;
+  function buildTypeList() {
+    var counts = {};
+    state.recs.forEach(function (r) { counts[r.type] = (counts[r.type] || 0) + 1; });
+    var types = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); });
+    state.typeOn = {};
+    types.forEach(function (t) { state.typeOn[t] = true; });
+    $('types').innerHTML = types.length ? types.map(function (t) {
+      return '<label><input type="checkbox" value="' + esc(t) + '" checked><span class="tn">' + esc(t) + '</span><span class="tc">' + counts[t].toLocaleString() + '</span></label>';
+    }).join('') : '<div class="empty-t">No types found.</div>';
+  }
+
+  function buildAreaList(cols) {
+    $('areaWrap').hidden = !cols || !cols.length;
+    $('areas').innerHTML = (cols || []).map(function (a) {
+      var n = state.recs.filter(function (r) { return r.areas[a]; }).length;
+      return '<label class="check"><input type="checkbox" value="' + a + '">' + (a === 'OLS' ? 'OLS' : 'Area ' + a.slice(4)) +
+        ' <span class="unit">' + n.toLocaleString() + '</span></label>';
+    }).join('');
+  }
+
+  function setFormatUi() {
+    var ad = state.format === 'aerodrome';
+    $('fmtRow').hidden = false;
+    $('fmtTag').textContent = ad ? 'Aerodrome obstacle dataset' : 'ENR 5.4 en-route dataset';
+    $('radModeWrap').hidden = !ad;
+    $('accWrap').hidden = !ad;
+    $('radLabel').textContent = ad && $('radMode').value !== 'fixed' ? 'Fallback radius (no extent given)' : 'Obstacle radius';
+    if (ad && !state._adDefaults) { $('radMode').value = 'extent'; $('radius').value = 50; state._adDefaults = true; $('radLabel').textContent = 'Fallback radius (no extent given)'; }
+    ['kw','kwMode','kwField','minAgl','outname'].forEach(function (id) { $(id).disabled = false; });
+    $('tAll').disabled = $('tNone').disabled = false;
+  }
+
+  function loadTable(name) {
+    var t = state.tables[name];
+    var fmt = detect(t);
+    if (!fmt) {
+      state.format = null; state.recs = []; state.issues = []; state.out = [];
+      status('loadmsg', 'bad', 'Columns not recognised as an ENR 5.4 or aerodrome obstacle dataset.');
+      render(); return;
+    }
+    state.format = fmt;
+    var res = fmt === 'enr' ? readEnr(t) : readAerodrome(t);
+    state.recs = res.recs; state.issues = res.issues;
+    status('loadmsg', '', '');
+    setFormatUi();
+    buildTypeList();
+    buildAreaList(res.areaCols);
+    var base = state.fileName.replace(/\.[^.]+$/, '');
+    $('outname').value = base + (fmt === 'enr' && name !== 'All' ? '_' + name : '') + '_Formatted.csv';
     status('savemsg', '', '');
-    render();
+    applyFilters();
   }
 
   function loadFile(f) {
     if (!f) return;
     status('loadmsg', '', 'Reading…');
     var reader = new FileReader();
+    var isCsv = /\.(csv|txt)$/i.test(f.name);
     reader.onload = function (e) {
-      try { state.wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' }); }
-      catch (err) { status('loadmsg', 'bad', 'Could not read this file as an Excel workbook: ' + err.message); return; }
+      state.tables = {};
+      try {
+        if (isCsv) state.tables['CSV'] = parseCsv(new TextDecoder('windows-1252').decode(new Uint8Array(e.target.result)));
+        else {
+          var wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+          wb.SheetNames.forEach(function (n) { state.tables[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }); });
+        }
+      } catch (err) { status('loadmsg', 'bad', 'Could not read this file: ' + err.message); return; }
+
       state.fileName = f.name;
+      state._adDefaults = false;
+      $('kw').value = ''; $('minAgl').value = '';   // fresh filters for a new file
       $('slot').classList.add('loaded');
       $('fname').textContent = f.name;
       $('fmeta').textContent = (f.size / 1024 / 1024).toFixed(1) + ' MB · click to replace';
-      var names = state.wb.SheetNames, sel = $('sheet');
-      sel.innerHTML = names.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
-      sel.disabled = false;
-      var def = names.indexOf('All') >= 0 ? 'All' : names[0];
-      sel.value = def;
-      if (names.indexOf('All') < 0) status('loadmsg', 'warn', 'No "All" worksheet found; using "' + def + '". Check this is an ENR 5.4 dataset.');
-      else status('loadmsg', '', '');
-      $('outname').disabled = false;
-      $('outname').value = f.name.replace(/\.[^.]+$/, '') + '_Formatted.csv';
-      runSheet();
+
+      var names = Object.keys(state.tables);
+      var usable = names.filter(function (n) { return detect(state.tables[n]); });
+      var def = usable.indexOf('All') >= 0 ? 'All' : (usable[0] || names[0]);
+      $('sheetWrap').hidden = isCsv || names.length < 2;
+      $('sheet').innerHTML = names.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+      $('sheet').value = def;
+      loadTable(def);
     };
     reader.onerror = function () { status('loadmsg', 'bad', 'The file could not be read.'); };
     reader.readAsArrayBuffer(f);
   }
 
+  // ---------- events ----------
   var slot = $('slot'), input = $('file');
   input.addEventListener('change', function () { loadFile(input.files[0]); input.value = ''; });
   ['dragenter','dragover'].forEach(function (t) { slot.addEventListener(t, function (e) { e.preventDefault(); slot.classList.add('over'); }); });
   ['dragleave','drop'].forEach(function (t) { slot.addEventListener(t, function (e) { e.preventDefault(); slot.classList.remove('over'); }); });
   slot.addEventListener('drop', function (e) { loadFile(e.dataTransfer.files[0]); });
+  $('sheet').addEventListener('change', function () { loadTable($('sheet').value); });
 
-  $('sheet').addEventListener('change', function () {
-    $('outname').value = state.fileName.replace(/\.[^.]+$/, '') + ($('sheet').value === 'All' ? '' : '_' + $('sheet').value) + '_Formatted.csv';
-    runSheet();
+  var timer;
+  $('kw').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(applyFilters, 150); });
+  ['kwMode','kwField'].forEach(function (id) { $(id).addEventListener('change', applyFilters); });
+  $('minAgl').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(applyFilters, 150); });
+  $('types').addEventListener('change', function (e) { if (e.target.type === 'checkbox') { state.typeOn[e.target.value] = e.target.checked; applyFilters(); } });
+  $('areas').addEventListener('change', applyFilters);
+  function setAllTypes(on) {
+    document.querySelectorAll('#types input').forEach(function (x) { x.checked = on; state.typeOn[x.value] = on; });
+    applyFilters();
+  }
+  $('tAll').addEventListener('click', function () { setAllTypes(true); });
+  $('tNone').addEventListener('click', function () { setAllTypes(false); });
+  $('clearFilters').addEventListener('click', function () {
+    $('kw').value = ''; $('minAgl').value = '';
+    document.querySelectorAll('#areas input').forEach(function (x) { x.checked = false; });
+    setAllTypes(true);
   });
-  $('radius').addEventListener('input', function () { if (state.wb) render(); });
+  $('radMode').addEventListener('change', function () { setFormatUi(); if (state.format) render(); });
+  ['radius','addHacc','addVacc'].forEach(function (id) { $(id).addEventListener('input', function () { if (state.format) render(); }); });
 
   $('download').addEventListener('click', async function () {
-    var name = $('outname').value.trim() || 'ENR5.4_Formatted.csv';
+    var name = $('outname').value.trim() || 'Obstacles_Formatted.csv';
     if (!/\.csv$/i.test(name)) name += '.csv';
     var blob = new Blob([buildCsv()], { type: 'text/csv;charset=utf-8' });
-
-    // Preferred: native "Save As" dialog (Chrome / Edge on https or localhost)
-    if (window.showSaveFilePicker) {
+    if (window.showSaveFilePicker) {     // native "Save As" dialog (Chrome / Edge on https or localhost)
       try {
-        var handle = await window.showSaveFilePicker({
-          suggestedName: name,
-          types: [{ description: 'CSV file', accept: { 'text/csv': ['.csv'] } }]
-        });
+        var handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'CSV file', accept: { 'text/csv': ['.csv'] } }] });
         var w = await handle.createWritable();
         await w.write(blob); await w.close();
-        status('savemsg', 'ok', 'Saved ' + state.rows.length.toLocaleString() + ' rows to ' + handle.name);
+        status('savemsg', 'ok', 'Saved ' + state.out.length.toLocaleString() + ' rows to ' + handle.name);
         return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;   // user cancelled
-      }
+      } catch (err) { if (err && err.name === 'AbortError') return; }
     }
-    // Fallback: standard browser download
-    var a = document.createElement('a');
+    var a = document.createElement('a');   // fallback: standard browser download
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
     status('savemsg', 'ok', 'Downloaded ' + name);
   });
 
-  window.ENR54 = { processSheet: processSheet, buildCsv: buildCsv, state: state };
+  window.ODF = { state: state, buildCsv: buildCsv, applyFilters: applyFilters, parseCsv: parseCsv };
 })();
 </script>
 </body>

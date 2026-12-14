@@ -11,8 +11,8 @@ const PORTAL_CONFIG = {
 const ANNOUNCEMENTS = [
   {
     date: "14 Dec 2026",
-    title: "ENR 5.4 Formatting Tool",
-    body: "The ENR 5.4 Excel formatting tool is now a portal utility: load the NATS AIS obstacle .xls, check the converted rows and save a PDToolkit import CSV.",
+    title: "Obstacle Dataset Formatter",
+    body: "Load a NATS AIS ENR 5.4 .xls or an aerodrome obstacle .csv, filter by keyword (e.g. TEMP), type, height or area, and save a PDToolkit import CSV. Replaces the ENR 5.4 Excel formatting tool.",
     isLatest: true,
   },
   {
